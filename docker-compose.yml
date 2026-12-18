@@ -1,0 +1,28 @@
+# Local development services. Ports are offset (54329 / 63799) to avoid clashing with other local stacks.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: email_engine
+      POSTGRES_PASSWORD: email_engine
+      POSTGRES_DB: email_engine
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U email_engine"]
+      interval: 5s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    # AOF persistence so queued jobs survive a Redis restart (Postgres can also rebuild them).
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:63799:6379"
+    volumes:
+      - redisdata:/data
+volumes:
+  pgdata:
+  redisdata:

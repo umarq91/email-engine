@@ -1,36 +1,171 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Email Engine
 
-## Getting Started
+A self-hosted outreach tool for internal teams: import leads, write a template, generate one
+personalised email per lead, review and approve them, and send them through Gmail at a safe pace.
 
-First, run the development server:
+Everything is deterministic and local. There are no AI APIs, no paid enrichment or
+verification services, and no open or click tracking.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+CSV/XLSX → leads → template → generated messages → review & approve → queue → Gmail → analytics
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Nothing is sent unless a person approved that specific message. Edits apply to one email only and
+never change the template.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## What's in the box
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Setup guide** (`/getting-started`, also summarised on the Dashboard and as a badge in the sidebar): checks Redis, the worker, your sender identity, a sending account, leads and a template against the live workspace, and shows what is done, what needs attention and what is next. The campaign page repeats the relevant checks before "Start sending".
 
-## Learn More
+| Area | What it does |
+| --- | --- |
+| Leads | CSV/TSV/XLSX import parsed in a Web Worker (up to 100k rows / 50 MB). Columns are mapped automatically, with manual override. Emails are extracted, syntax-checked and deduplicated. Quality flags, exclusions, search, filters, bulk actions and a formula-safe CSV export. |
+| Templates | `{{variable}}` and `{{variable \| default: "text"}}` syntax, a variable picker, a live preview with real leads, and a check of which leads are missing data. |
+| Campaigns | Draft → Ready for review → Approved → Scheduled/Sending → Paused → Completed/Cancelled. Each campaign has its own timezone, sending window, sending days, daily cap and interval. |
+| Review | Keyboard-driven review workspace (`j`/`k`, `a`, `r`, `e`, `x`), bulk approve or reject, inline edits, and reset-to-template. Messages with missing data can't be bulk-approved. |
+| Sending | BullMQ worker with Postgres as the source of truth. One message per account per interval (±15 % jitter). Enforces per-account rolling 24 h limits and per-campaign daily caps. Transient errors are retried; unknown outcomes are never retried. Recovers cleanly after restarts. |
+| Gmail | OAuth 2.0 with the `gmail.send` scope only. Refresh tokens are encrypted with AES-256-GCM. Multiple accounts are supported. |
+| Compliance | Unsubscribe link plus RFC 8058 one-click headers, a suppression list (addresses and domains, checked three times), a company name and postal address footer (required before Gmail sending), and an audit log. |
+| Test mode | A local provider that writes `.eml` files to `OUTBOX_DIR`. These messages are labelled **Simulated** everywhere and never delivered. |
 
-To learn more about Next.js, take a look at the following resources:
+Read more:
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): processes, data model, sending engine and security.
+- [docs/GMAIL.md](docs/GMAIL.md): Gmail limits and Google Cloud OAuth setup.
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): Supabase, Redis, hosting the web app and the worker.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Requirements
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- Node.js 20.9+ and pnpm 10+
+- PostgreSQL 15+ (local Docker or Supabase)
+- Redis 6.2+ with `maxmemory-policy noeviction` (local Docker or any managed Redis)
+- Docker, for the local setup below
 
-## Deploy on Vercel
+## Local setup
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+pnpm install
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+docker compose up -d
+```
+
+This starts Postgres on `127.0.0.1:54329` (with a second `email_engine_test` database) and Redis on
+`127.0.0.1:63799`, so they don't clash with anything already on the default ports.
+
+```bash
+cp .env.example .env
+```
+
+Fill in the two secrets in `.env`, generating each one separately:
+
+```bash
+openssl rand -base64 32
+```
+
+Use one value for `APP_SECRET` and another for `ENCRYPTION_KEY`. Keep `ENCRYPTION_KEY` safe: if you
+lose it, stored Gmail tokens can't be decrypted and every account must be reconnected.
+
+```bash
+pnpm db:migrate
+```
+
+Run the web app and the worker in two terminals:
+
+```bash
+pnpm dev
+```
+
+```bash
+pnpm worker:dev
+```
+
+Open http://localhost:3000. The first visit asks you to create the owner account.
+
+Without Google credentials, **Connect Gmail** is disabled and explains why. Use **Add test account**
+on the Sending Accounts page to try the whole workflow. Messages are written to `.outbox/` and shown
+as *Simulated*.
+
+A messy sample file is in [samples/leads-sample.csv](samples/leads-sample.csv). It has mixed-case
+names, an address inside `Name <email>`, an invalid address, a duplicate, a role address, a missing
+company and a formula cell.
+
+## Environment variables
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | yes | Postgres connection string. |
+| `REDIS_URL` | yes | Redis for the BullMQ queue. |
+| `APP_URL` | yes | Public base URL. Used for the OAuth redirect and unsubscribe links. |
+| `APP_SECRET` | yes | 32+ random bytes (base64). Signs unsubscribe links and OAuth state. |
+| `ENCRYPTION_KEY` | yes | Exactly 32 random bytes (base64). Encrypts OAuth tokens at rest. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | for Gmail | OAuth client from Google Cloud. See [docs/GMAIL.md](docs/GMAIL.md). |
+| `ENABLE_TEST_SENDING` | no (default `true`) | Allows local test accounts. Set to `false` in production. |
+| `OUTBOX_DIR` | no (default `./.outbox`) | Where test sends are written. |
+| `DISPATCH_INTERVAL_MS` | no (default `10000`) | How often the worker schedules new sends. |
+| `WORKER_CONCURRENCY` | no (default `4`) | Parallel send jobs per worker process. |
+| `TEST_DATABASE_URL` / `TEST_REDIS_URL` | tests | Separate database and Redis DB used by the integration tests. They are truncated. |
+
+The app never sends secrets to the browser and never writes them to logs; the logger redacts
+token, secret, password, cookie and authorization fields.
+
+## Gmail
+
+1. Create an OAuth client (type: Web application) in Google Cloud and enable the Gmail API.
+2. Add `${APP_URL}/api/google/callback` as an authorised redirect URI.
+3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then restart the web app.
+4. In **Settings**, enter your company name and postal address. Campaigns that use Gmail can't start
+   without them.
+5. On **Sending Accounts**, click **Connect Gmail**.
+
+Full steps, consent-screen choices (Internal vs External, and the 7-day token expiry for unverified
+External apps) and Gmail's sending limits are in [docs/GMAIL.md](docs/GMAIL.md). Defaults are
+deliberately conservative. Raise them slowly; there's no such thing as unlimited sending.
+
+## Tests
+
+```bash
+pnpm test
+```
+
+Unit tests cover template rendering, email validation, column detection, CSV escaping, sending
+windows and DST, state transitions, crypto, MIME building, Gmail error classification and suppression
+matching.
+
+```bash
+pnpm test:integration
+```
+
+Integration tests run against the Docker Postgres and Redis. They cover:
+- the approval gate, including the database constraint
+- pacing and intervals, and campaign and account daily limits
+- windows and scheduling
+- duplicate prevention: double processing, concurrent dispatchers, one live job per message
+- crash recovery and orphaned-job re-enqueue
+- suppression at generation, dispatch and send time
+- pause, resume and cancel, and every provider error kind
+- unsubscribe, lead import, and real BullMQ processing with the test provider
+
+Other checks:
+
+```bash
+pnpm lint
+```
+
+```bash
+pnpm typecheck
+```
+
+```bash
+pnpm build
+```
+
+## Scripts
+
+| Script | |
+| --- | --- |
+| `pnpm dev` / `pnpm build` / `pnpm start` | Web app |
+| `pnpm worker` / `pnpm worker:dev` | Sending worker (production / watch mode) |
+| `pnpm db:migrate` | Apply migrations in `./drizzle` |
+| `pnpm db:generate` | Generate a migration after changing `src/server/db/schema.ts` |
+| `pnpm db:studio` | Drizzle Studio |

@@ -1,0 +1,519 @@
+import { sql } from "drizzle-orm";
+import {
+  bigserial,
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+const tsz = (name: string) => timestamp(name, { withTimezone: true });
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+export const userRole = pgEnum("user_role", ["owner", "member"]);
+
+export const importStatus = pgEnum("import_status", ["processing", "completed", "failed"]);
+
+export const campaignStatus = pgEnum("campaign_status", [
+  "draft",
+  "ready_for_review",
+  "approved",
+  "scheduled",
+  "sending",
+  "paused",
+  "completed",
+  "cancelled",
+]);
+
+/** Lifecycle of one personalised email. `rejected` is the reviewer's "do not send". */
+export const messageStatus = pgEnum("message_status", [
+  "pending",
+  "approved",
+  "rejected",
+  "queued",
+  "sending",
+  "sent",
+  "failed",
+  "skipped",
+]);
+
+export const accountProvider = pgEnum("account_provider", ["gmail", "test"]);
+
+export const accountStatus = pgEnum("account_status", [
+  "active",
+  "reauth_required",
+  "rate_limited",
+  "disconnected",
+  "error",
+]);
+
+export const sendingJobStatus = pgEnum("sending_job_status", [
+  "queued",
+  "active",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+export const sendOutcome = pgEnum("send_outcome", [
+  "sent",
+  "simulated",
+  "retrying",
+  "failed",
+  "skipped",
+  "requeued",
+]);
+
+export const suppressionKind = pgEnum("suppression_kind", ["email", "domain"]);
+
+export const suppressionReason = pgEnum("suppression_reason", [
+  "unsubscribed",
+  "manual",
+  "bounced",
+  "complaint",
+]);
+
+// ---------------------------------------------------------------------------
+// Users & auth
+// ---------------------------------------------------------------------------
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    role: userRole("role").notNull().default("member"),
+    disabledAt: tsz("disabled_at"),
+    lastLoginAt: tsz("last_login_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("users_email_key").on(sql`lower(${t.email})`)],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    /** sha256 of the cookie token; the raw token is never stored. */
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: tsz("expires_at").notNull(),
+    userAgent: text("user_agent"),
+    ip: text("ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
+/** Single-row workspace settings (id is always 1). */
+export const appSettings = pgTable(
+  "app_settings",
+  {
+    id: smallint("id").primaryKey().default(1),
+    companyName: text("company_name").notNull().default(""),
+    postalAddress: text("postal_address").notNull().default(""),
+    unsubscribeText: text("unsubscribe_text")
+      .notNull()
+      .default("If you'd prefer not to hear from me again, you can unsubscribe here:"),
+    defaultTimezone: text("default_timezone").notNull().default("UTC"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [check("app_settings_singleton", sql`${t.id} = 1`)],
+);
+
+// ---------------------------------------------------------------------------
+// Leads
+// ---------------------------------------------------------------------------
+
+export const leadImports = pgTable(
+  "lead_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fileName: text("file_name").notNull(),
+    fileType: text("file_type").notNull(),
+    status: importStatus("status").notNull().default("processing"),
+    duplicateStrategy: text("duplicate_strategy").notNull().default("skip"),
+    columnMapping: jsonb("column_mapping").$type<Record<string, string>>().notNull().default({}),
+    totalRows: integer("total_rows").notNull().default(0),
+    createdCount: integer("created_count").notNull().default(0),
+    updatedCount: integer("updated_count").notNull().default(0),
+    unchangedCount: integer("unchanged_count").notNull().default(0),
+    rejectedCount: integer("rejected_count").notNull().default(0),
+    excludedCount: integer("excluded_count").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    completedAt: tsz("completed_at"),
+  },
+  (t) => [index("lead_imports_created_idx").on(t.createdAt)],
+);
+
+export const leads = pgTable(
+  "leads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Normalised (trimmed, lower-cased) address. Unique across the workspace. */
+    email: text("email").notNull(),
+    emailValid: boolean("email_valid").notNull().default(true),
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    fullName: text("full_name"),
+    company: text("company"),
+    website: text("website"),
+    jobTitle: text("job_title"),
+    customFields: jsonb("custom_fields").$type<Record<string, string>>().notNull().default({}),
+    /** Data-quality flags computed on import, e.g. missing_first_name, role_account. */
+    flags: text("flags").array().notNull().default(sql`'{}'::text[]`),
+    excluded: boolean("excluded").notNull().default(false),
+    sourceImportId: uuid("source_import_id").references(() => leadImports.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("leads_email_key").on(t.email),
+    index("leads_created_idx").on(t.createdAt),
+    index("leads_company_idx").on(t.company),
+  ],
+);
+
+/** Which leads each import touched (created or matched), so a campaign can target "everyone from import X". */
+export const leadImportItems = pgTable(
+  "lead_import_items",
+  {
+    importId: uuid("import_id")
+      .notNull()
+      .references(() => leadImports.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    outcome: text("outcome").notNull(), // created | updated | unchanged
+    rowNumber: integer("row_number"),
+  },
+  (t) => [primaryKey({ columns: [t.importId, t.leadId] }), index("lead_import_items_lead_idx").on(t.leadId)],
+);
+
+// ---------------------------------------------------------------------------
+// Templates
+// ---------------------------------------------------------------------------
+
+export const emailTemplates = pgTable(
+  "email_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    archivedAt: tsz("archived_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("email_templates_updated_idx").on(t.updatedAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Sending accounts
+// ---------------------------------------------------------------------------
+
+export const sendingAccounts = pgTable(
+  "sending_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: accountProvider("provider").notNull(),
+    email: text("email").notNull(),
+    displayName: text("display_name").notNull().default(""),
+    status: accountStatus("status").notNull().default("active"),
+    /** AES-256-GCM ciphertext (see server/crypto.ts). Never sent to the browser. */
+    encryptedRefreshToken: text("encrypted_refresh_token"),
+    encryptedAccessToken: text("encrypted_access_token"),
+    accessTokenExpiresAt: tsz("access_token_expires_at"),
+    scopes: text("scopes"),
+    dailyLimit: integer("daily_limit").notNull().default(100),
+    minIntervalSeconds: integer("min_interval_seconds").notNull().default(90),
+    /** Earliest time the dispatcher may queue the next message for this account. */
+    nextAvailableAt: tsz("next_available_at").notNull().defaultNow(),
+    rateLimitedUntil: tsz("rate_limited_until"),
+    lastError: text("last_error"),
+    lastUsedAt: tsz("last_used_at"),
+    connectedBy: uuid("connected_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("sending_accounts_provider_email_key").on(t.provider, t.email),
+    check("sending_accounts_daily_limit_range", sql`${t.dailyLimit} between 1 and 2000`),
+    check("sending_accounts_interval_range", sql`${t.minIntervalSeconds} between 10 and 86400`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Campaigns
+// ---------------------------------------------------------------------------
+
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    status: campaignStatus("status").notNull().default("draft"),
+    templateId: uuid("template_id").references(() => emailTemplates.id, { onDelete: "set null" }),
+    /** Snapshot of the template taken when messages are generated ("reset to template" uses this). */
+    subjectTemplate: text("subject_template"),
+    bodyTemplate: text("body_template"),
+    timezone: text("timezone").notNull().default("UTC"),
+    /** Sending window in minutes after local midnight, [start, end). */
+    windowStartMinute: smallint("window_start_minute").notNull().default(540),
+    windowEndMinute: smallint("window_end_minute").notNull().default(1020),
+    /** ISO weekdays allowed to send on, 1 = Monday … 7 = Sunday. */
+    sendDays: smallint("send_days").array().notNull().default(sql`'{1,2,3,4,5}'::smallint[]`),
+    dailyLimit: integer("daily_limit").notNull().default(50),
+    intervalSeconds: integer("interval_seconds").notNull().default(120),
+    scheduledAt: tsz("scheduled_at"),
+    generatedAt: tsz("generated_at"),
+    startedAt: tsz("started_at"),
+    pausedAt: tsz("paused_at"),
+    completedAt: tsz("completed_at"),
+    cancelledAt: tsz("cancelled_at"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("campaigns_status_idx").on(t.status),
+    check("campaigns_window_valid", sql`${t.windowStartMinute} >= 0 and ${t.windowEndMinute} <= 1440 and ${t.windowStartMinute} < ${t.windowEndMinute}`),
+    check("campaigns_daily_limit_range", sql`${t.dailyLimit} between 1 and 2000`),
+    check("campaigns_interval_range", sql`${t.intervalSeconds} between 10 and 86400`),
+  ],
+);
+
+export const campaignSendingAccounts = pgTable(
+  "campaign_sending_accounts",
+  {
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    sendingAccountId: uuid("sending_account_id")
+      .notNull()
+      .references(() => sendingAccounts.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.campaignId, t.sendingAccountId] }),
+    index("campaign_sending_accounts_account_idx").on(t.sendingAccountId),
+  ],
+);
+
+export const campaignLeads = pgTable(
+  "campaign_leads",
+  {
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "restrict" }),
+    addedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.campaignId, t.leadId] }), index("campaign_leads_lead_idx").on(t.leadId)],
+);
+
+/**
+ * One personalised email per (campaign, lead). The unique constraint is the first line of
+ * duplicate-send defence; the status machine and the `queued -> sending` claim are the second.
+ */
+export const generatedMessages = pgTable(
+  "generated_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "restrict" }),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    isEdited: boolean("is_edited").notNull().default(false),
+    missingVariables: text("missing_variables").array().notNull().default(sql`'{}'::text[]`),
+    status: messageStatus("status").notNull().default("pending"),
+    statusReason: text("status_reason"),
+    approvedAt: tsz("approved_at"),
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+    sendingAccountId: uuid("sending_account_id").references(() => sendingAccounts.id, {
+      onDelete: "set null",
+    }),
+    queuedAt: tsz("queued_at"),
+    sentAt: tsz("sent_at"),
+    /** True when "sent" through the local test provider: nothing was delivered. */
+    isTest: boolean("is_test").notNull().default(false),
+    rfcMessageId: text("rfc_message_id"),
+    providerMessageId: text("provider_message_id"),
+    providerThreadId: text("provider_thread_id"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    lastErrorCode: text("last_error_code"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("generated_messages_campaign_lead_key").on(t.campaignId, t.leadId),
+    uniqueIndex("generated_messages_campaign_email_key").on(t.campaignId, t.toEmail),
+    index("generated_messages_campaign_status_idx").on(t.campaignId, t.status),
+    index("generated_messages_account_sent_idx").on(t.sendingAccountId, t.sentAt),
+    index("generated_messages_active_idx")
+      .on(t.status, t.updatedAt)
+      .where(sql`${t.status} in ('queued', 'sending')`),
+    // Nothing reaches the send path without an explicit approval.
+    check(
+      "generated_messages_requires_approval",
+      sql`${t.status} not in ('queued', 'sending', 'sent') or ${t.approvedAt} is not null`,
+    ),
+    check("generated_messages_sent_has_time", sql`${t.status} <> 'sent' or ${t.sentAt} is not null`),
+  ],
+);
+
+/** Durable mirror of BullMQ work; used to rebuild the queue after a Redis loss or restart. */
+export const sendingJobs = pgTable(
+  "sending_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => generatedMessages.id, { onDelete: "cascade" }),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    sendingAccountId: uuid("sending_account_id")
+      .notNull()
+      .references(() => sendingAccounts.id, { onDelete: "cascade" }),
+    status: sendingJobStatus("status").notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // At most one live job per message: the queue can never hold the same email twice.
+    uniqueIndex("sending_jobs_one_live_per_message")
+      .on(t.messageId)
+      .where(sql`${t.status} in ('queued', 'active')`),
+    index("sending_jobs_status_idx").on(t.status, t.createdAt),
+  ],
+);
+
+export const sendingLogs = pgTable(
+  "sending_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    messageId: uuid("message_id").references(() => generatedMessages.id, { onDelete: "set null" }),
+    campaignId: uuid("campaign_id").references(() => campaigns.id, { onDelete: "set null" }),
+    sendingAccountId: uuid("sending_account_id").references(() => sendingAccounts.id, {
+      onDelete: "set null",
+    }),
+    toEmail: text("to_email"),
+    attempt: integer("attempt").notNull().default(1),
+    outcome: sendOutcome("outcome").notNull(),
+    isTest: boolean("is_test").notNull().default(false),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    providerMessageId: text("provider_message_id"),
+    durationMs: integer("duration_ms"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("sending_logs_created_idx").on(t.createdAt),
+    index("sending_logs_campaign_idx").on(t.campaignId, t.createdAt),
+    index("sending_logs_message_idx").on(t.messageId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Compliance
+// ---------------------------------------------------------------------------
+
+export const suppressions = pgTable(
+  "suppressions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: suppressionKind("kind").notNull(),
+    /** Lower-cased email address or bare domain. */
+    value: text("value").notNull(),
+    reason: suppressionReason("reason").notNull(),
+    note: text("note"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("suppressions_kind_value_key").on(t.kind, t.value)],
+);
+
+export const unsubscribeRecords = pgTable(
+  "unsubscribe_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    messageId: uuid("message_id").references(() => generatedMessages.id, { onDelete: "set null" }),
+    campaignId: uuid("campaign_id").references(() => campaigns.id, { onDelete: "set null" }),
+    method: text("method").notNull(), // link | one_click | manual
+    ip: text("ip"),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("unsubscribe_records_email_idx").on(t.email), index("unsubscribe_records_created_idx").on(t.createdAt)],
+);
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    entityType: text("entity_type"),
+    entityId: text("entity_id"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    ip: text("ip"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("audit_logs_created_idx").on(t.createdAt),
+    index("audit_logs_entity_idx").on(t.entityType, t.entityId),
+    index("audit_logs_action_idx").on(t.action, t.createdAt),
+  ],
+);
+
+/** Heartbeat written by each worker process so the UI can tell whether sending can happen. */
+export const workerHeartbeats = pgTable("worker_heartbeats", {
+  workerId: text("worker_id").primaryKey(),
+  hostname: text("hostname").notNull(),
+  startedAt: tsz("started_at").notNull(),
+  lastSeenAt: tsz("last_seen_at").notNull(),
+});
+
+export type User = typeof users.$inferSelect;
+export type Lead = typeof leads.$inferSelect;
+export type LeadImport = typeof leadImports.$inferSelect;
+export type EmailTemplate = typeof emailTemplates.$inferSelect;
+export type SendingAccount = typeof sendingAccounts.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type GeneratedMessage = typeof generatedMessages.$inferSelect;
+export type CampaignStatus = (typeof campaignStatus.enumValues)[number];
+export type MessageStatus = (typeof messageStatus.enumValues)[number];
+export type AccountStatus = (typeof accountStatus.enumValues)[number];
