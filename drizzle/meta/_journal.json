@@ -36,6 +36,48 @@
       "when": 1797676838665,
       "tag": "0004_custom_smtp",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797883628534,
+      "tag": "0005_linkedin",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798024537129,
+      "tag": "0006_linkedin_mvp_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798026889438,
+      "tag": "0007_linkedin_automation",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798035465326,
+      "tag": "0008_linkedin_campaign_stop",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798036436429,
+      "tag": "0009_linkedin_sequences",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798037298533,
+      "tag": "0010_dry_stature",
+      "breakpoints": true
     }
   ]
 }

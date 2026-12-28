@@ -61,6 +61,7 @@ export function detectMapping(headers: string[], sample: Record<string, string>[
   for (const h of headers) {
     if (mapping[h] !== "custom") continue;
     const c = compact(h);
+    if (c.includes("linkedin") || c === "profileurl") continue;
     const fuzzy: [LeadField, RegExp][] = [
       ["email", /e?mail/],
       ["first_name", /first/],

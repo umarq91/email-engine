@@ -530,3 +530,121 @@ export type GeneratedMessage = typeof generatedMessages.$inferSelect;
 export type CampaignStatus = (typeof campaignStatus.enumValues)[number];
 export type MessageStatus = (typeof messageStatus.enumValues)[number];
 export type AccountStatus = (typeof accountStatus.enumValues)[number];
+
+// LinkedIn identity and provider accounts belong to the operator. Provider API keys remain server-side.
+export const linkedinIdentities = pgTable("linkedin_identities", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  subject: text("subject").notNull().unique(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  updatedAt: updatedAt(),
+});
+
+/** Rolling manual workload targets for one operator. */
+export const linkedinTargets = pgTable("linkedin_targets", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  requests: integer("requests").notNull().default(3),
+  messages: integer("messages").notNull().default(3),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("linkedin_requests_target_bounds", sql`${t.requests} between 0 and 100`),
+  check("linkedin_messages_target_bounds", sql`${t.messages} between 0 and 100`),
+]);
+
+/** One verified sending account per operator. LinkedIn credentials are held by the provider. */
+export const linkedinAccounts = pgTable("linkedin_accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+  providerAccountId: text("provider_account_id").notNull().unique(),
+  providerUserId: text("provider_user_id").notNull().default(""),
+  status: text("status", { enum: ["connecting", "connected", "disconnected", "error"] }).notNull().default("connecting"),
+  name: text("name").notNull().default(""),
+  profileUrl: text("profile_url").notNull().default(""),
+  lastSyncedAt: tsz("last_synced_at"),
+  lastError: text("last_error"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Short-lived, single-use account-link attempts; the callback token is never stored in plaintext. */
+export const linkedinAuthSessions = pgTable("linkedin_auth_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: tsz("expires_at").notNull(),
+  consumedAt: tsz("consumed_at"),
+  createdAt: createdAt(),
+}, (t) => [index("linkedin_auth_sessions_expiry_idx").on(t.expiresAt)]);
+
+export const linkedinSequences = pgTable("linkedin_sequences", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  sequence: jsonb("sequence").$type<import("../../lib/linkedin").Sequence>().notNull(),
+  graph: jsonb("graph").$type<import("../../lib/linkedin-flow").SequenceGraph>(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("linkedin_sequences_owner_name_key").on(t.userId, t.name), index("linkedin_sequences_owner_idx").on(t.userId, t.updatedAt)]);
+
+export const linkedinCampaigns = pgTable("linkedin_campaigns", {
+  stoppedAt: tsz("stopped_at"),
+  automationEnabled: boolean("automation_enabled").notNull().default(false),
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  senderName: text("sender_name").notNull(),
+  senderUrl: text("sender_url").notNull(),
+  plan: text("plan", { enum: ["basic", "premium", "sales"] }).notNull(),
+  mode: text("mode", { enum: ["connect", "inmail"] }).notNull(),
+  sequence: jsonb("sequence").$type<import("../../lib/linkedin").Sequence>().notNull(),
+  graph: jsonb("graph").$type<import("../../lib/linkedin-flow").SequenceGraph>(),
+  paused: boolean("paused").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index("linkedin_campaign_owner_idx").on(t.userId, t.createdAt)]);
+
+export const linkedinPeople = pgTable("linkedin_people", {
+  providerPersonId: text("provider_person_id"),
+  providerChatId: text("provider_chat_id"),
+  lastSyncedAt: tsz("last_synced_at"),
+  automationError: text("automation_error"),
+  id: uuid("id").primaryKey().defaultRandom(),
+  campaignId: uuid("campaign_id").notNull().references(() => linkedinCampaigns.id, { onDelete: "cascade" }),
+  leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+  profileUrl: text("profile_url").notNull(),
+  email: text("email").notNull().default(""),
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  company: text("company").notNull(),
+  connected: boolean("connected").notNull(),
+  step: text("step").$type<import("../../lib/linkedin").Step>().notNull(),
+  activeNodeId: text("active_node_id"),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull().defaultNow(),
+  version: integer("version").notNull().default(0),
+  handedOffAt: tsz("handed_off_at"),
+  history: jsonb("history").$type<import("../../lib/linkedin-types").HistoryItem[]>().notNull().default([]),
+}, (t) => [
+  index("linkedin_queue_idx").on(t.campaignId, t.dueAt),
+  uniqueIndex("linkedin_campaign_profile_key").on(t.campaignId, t.profileUrl),
+  // Concurrent imports and paused campaigns must not double-enrol the same person.
+  uniqueIndex("linkedin_active_profile_key").on(t.profileUrl)
+    .where(sql`${t.step} not in ('done', 'stopped', 'replied')`),
+]);
+
+/** Durable record written before each external mutation. An ambiguous send is never retried blindly. */
+export const linkedinAutomationJobs = pgTable("linkedin_automation_jobs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  accountId: uuid("account_id").notNull().references(() => linkedinAccounts.id, { onDelete: "cascade" }),
+  personId: uuid("person_id").notNull().references(() => linkedinPeople.id, { onDelete: "cascade" }),
+  action: text("action", { enum: ["invite", "message"] }).notNull(),
+  status: text("status", { enum: ["pending", "sending", "sent", "failed", "uncertain"] }).notNull().default("pending"),
+  body: text("body").notNull().default(""),
+  providerActionId: text("provider_action_id"),
+  providerChatId: text("provider_chat_id"),
+  error: text("error"),
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("linkedin_automation_person_action_key").on(t.personId, t.action),
+  index("linkedin_automation_account_status_idx").on(t.accountId, t.status, t.updatedAt),
+]);
