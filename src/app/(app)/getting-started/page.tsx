@@ -13,7 +13,7 @@ export default async function GettingStartedPage() {
   const status = await getSetupStatus();
   return (
     <>
-      <PageHeader title="Setup guide" description="Everything needed to send without interruption. Each step checks your real workspace, so this page always shows what is done and what is left." />
+      <PageHeader title="Setup guide" description="Follow these steps from top to bottom. They tick themselves off as you go." />
       <div className="space-y-8">
         <SetupVerdict status={status} />
         <SetupSteps status={status} />

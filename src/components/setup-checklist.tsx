@@ -1,14 +1,15 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Rocket, Terminal } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Rocket } from "lucide-react";
 import { ProgressBar, StaggerLi, StaggerList } from "@/components/motion";
+import { TechNote } from "@/components/tech-note";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { SetupStatus, SetupStep, StepGroup } from "@/server/setup";
 
 const GROUPS: { id: StepGroup; title: string; blurb: string }[] = [
-  { id: "system", title: "System", blurb: "Must be running before anything is sent." },
-  { id: "workspace", title: "Workspace", blurb: "Who you send as, who you send from, and who you send to." },
-  { id: "campaign", title: "First campaign", blurb: "From a draft to your first approved, delivered email." },
+  { id: "system", title: "Switched on", blurb: "Two things that run in the background. Someone technical usually sets these up once." },
+  { id: "workspace", title: "Your details", blurb: "Who you are, who you want to reach and what you want to say." },
+  { id: "campaign", title: "First campaign", blurb: "From a draft to your first sent email." },
 ];
 
 function Marker({ step, index }: { step: SetupStep; index: number }) {
@@ -59,10 +60,7 @@ function Row({ step, index, isNext, compact }: { step: SetupStep; index: number;
           <p className="text-sm text-muted-foreground">{step.detail}</p>
           {!compact && <p className="text-xs text-muted-foreground/80">{step.why}</p>}
           {step.command && (
-            <div className="mt-1 inline-flex items-center gap-2 rounded-xl bg-foreground px-3 py-1.5 font-mono text-xs text-background">
-              <Terminal className="size-3.5 opacity-70" />
-              {step.command}
-            </div>
+            <TechNote>Run <code className="rounded-md bg-foreground px-1.5 py-0.5 text-background">{step.command}</code> on the server.</TechNote>
           )}
         </div>
       </div>
@@ -93,15 +91,15 @@ export function SetupVerdict({ status }: { status: SetupStatus }) {
             {status.complete
               ? "Setup complete. Everything is in place."
               : status.ready
-                ? "Every requirement is in place."
+                ? "You’re ready for your first campaign."
                 : `${blockers.length} ${blockers.length === 1 ? "thing" : "things"} to fix before you send.`}
           </h2>
           <p className="max-w-xl text-sm opacity-80">
             {status.ready
               ? status.complete
-                ? "You have a worker, a sender identity, an account, leads, a template and a campaign that has gone out."
-                : "You can create a campaign, review it and start sending without interruption."
-              : `Still needed: ${blockers.map((b) => b.title.replace(/^(Start|Add|Connect|Import|Write) (the |your |an |a )?/i, "").toLowerCase()).join(", ")}.`}
+                ? "Your account, leads and template are ready, and your first campaign has gone out."
+                : "Create a campaign, check the emails, then start sending."
+              : `Still needed: ${blockers.map((b) => b.title.replace(/^(Turn on|Add|Connect|Import|Write) (the |your |an |a )?/i, "").toLowerCase()).join(", ")}.`}
           </p>
         </div>
         <div className="w-full shrink-0 space-y-2 md:w-64">
@@ -162,7 +160,7 @@ export function SetupCard({ status }: { status: SetupStatus }) {
         <div>
           <h2 className="text-base font-semibold">Get ready to send</h2>
           <p className="text-sm text-muted-foreground">
-            {status.ready ? "All prerequisites are in place. A few steps left to your first send." : `${status.blockers.length} required ${status.blockers.length === 1 ? "step" : "steps"} left before you can send safely.`}
+            {status.ready ? "You’re set up. A few steps left to your first email." : `${status.blockers.length} required ${status.blockers.length === 1 ? "step" : "steps"} left before you can send.`}
           </p>
         </div>
         <Button asChild variant="outline" size="sm">

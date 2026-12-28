@@ -38,7 +38,51 @@ headers and footer; DNS records are your responsibility.
   affected message goes back to `approved`; nothing is lost and nothing is sent twice.
 - **There is no "unlimited" mode.** Warm up new accounts slowly (e.g. 20/day, rising weekly).
 
-## Create the Google OAuth client
+## Connect with an app password (simplest)
+
+No Google Cloud project, no consent screen, no 7-day token expiry. You only need the mailbox
+address and a Google **app password**.
+
+1. Turn on **2-Step Verification** for the Google account (https://myaccount.google.com/security).
+   Google only offers app passwords once it is on. Workspace admins can disable app passwords for
+   a domain; if the option is missing, ask the admin or use OAuth below.
+2. Open https://myaccount.google.com/apppasswords, create one named "Email Engine", and copy the
+   16 letters.
+3. **Email accounts → Connect an email account → Gmail**, enter the address, a From name and the app
+   password. Email Engine logs in to Gmail once to check it, and saves nothing if Google refuses.
+
+How it behaves:
+
+- Mail is sent over SMTP (`smtp.gmail.com:465`, TLS) as that mailbox, so it appears in the
+  mailbox's own Sent folder and follows the same Gmail limits as the OAuth route.
+- The app password is encrypted with AES-256-GCM (`ENCRYPTION_KEY`), decrypted only inside the
+  worker for the length of one send, and never sent to the browser or written to logs.
+- A rejected password (revoked, 2-Step Verification turned off) puts the account in
+  `reauth_required`; queued work returns to `approved`. Click **Reconnect** and paste a new one.
+- Daily-limit and throttling replies from Gmail pause the account exactly like the OAuth route.
+  If the connection drops after the message body was sent, the message is marked failed with
+  "outcome unknown" rather than retried, so nobody gets two copies.
+- **Disconnect** deletes the stored password here. Also revoke it at
+  https://myaccount.google.com/apppasswords: Google does not let an app revoke it for you.
+- Connecting the same address with the other method replaces the old credentials.
+
+## Knowing an account is ready
+
+Each Gmail account card has a **Ready to send?** checklist and a **Send test email** button.
+
+- **Gmail accepts the login**: the account is connected and active.
+- **Test email accepted**: you clicked **Send test email** and Gmail took the message. It goes from
+  that account to your own signed-in address, is labelled as a test, contacts no lead and never
+  enters the queue. It counts as one send against Gmail's daily limit. A failure shows Gmail's
+  reason, and a rejected password moves the account to reconnect-required.
+- **Sending worker online**: nothing is sent unless `pnpm worker` is running.
+- **From name set** (advice only): unnamed senders are more likely to land in spam.
+
+"Ready to send" needs the first three. Reconnecting or changing credentials clears the test result,
+so you test again. "Accepted" means Gmail took the message; open the test email's inbox (and spam
+folder) to see where it lands.
+
+## Create the Google OAuth client (optional)
 
 1. Open https://console.cloud.google.com/ and create (or pick) a project.
 2. **APIs & Services → Library**: enable **Gmail API**.
@@ -64,7 +108,7 @@ headers and footer; DNS records are your responsibility.
    GOOGLE_CLIENT_SECRET=…
    ```
 
-7. Restart the web app and the worker. **Sending Accounts → Connect Gmail** is now enabled.
+7. Restart the web app and the worker. **Email accounts → Connect an email account → Sign in with Google** is now enabled.
 
 ## How the integration behaves
 

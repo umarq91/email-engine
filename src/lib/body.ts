@@ -63,10 +63,14 @@ export function containsUrl(body: string): boolean {
 /** `unsubscribeUrl` is null when there is no public address to link to; the footer then asks people to reply instead of linking to a page they cannot open. */
 export type Footer = { unsubscribeUrl: string | null; unsubscribeText: string; companyName: string; postalAddress: string };
 
-const REPLY_TO_UNSUBSCRIBE = "If you’d prefer not to hear from me again, just reply with “unsubscribe”.";
+const REPLY_TO_UNSUBSCRIBE = "If you’d prefer not to hear from us again, just reply with “unsubscribe”.";
+
+/** An empty unsubscribe line in Settings leaves the visible opt-out line out of the footer. */
+const showsUnsubscribe = (f: Footer) => f.unsubscribeText.trim() !== "";
 
 export function footerText(f: Footer): string {
-  const lines = ["--", f.unsubscribeUrl ? `${f.unsubscribeText} ${f.unsubscribeUrl}` : REPLY_TO_UNSUBSCRIBE];
+  const lines = ["--"];
+  if (showsUnsubscribe(f)) lines.push(f.unsubscribeUrl ? `${f.unsubscribeText} ${f.unsubscribeUrl}` : REPLY_TO_UNSUBSCRIBE);
   const identity = [f.companyName, f.postalAddress].map((s) => s.trim()).filter(Boolean).join(", ");
   if (identity) lines.push(identity);
   return lines.join("\n");
@@ -74,11 +78,12 @@ export function footerText(f: Footer): string {
 
 export function footerHtml(f: Footer): string {
   const identity = [f.companyName, f.postalAddress].map((s) => s.trim()).filter(Boolean).join(", ");
-  return (
-    `<p style="margin-top:24px;color:#6b7280;font-size:12px;line-height:1.5">` +
-    (f.unsubscribeUrl ? `${escapeHtml(f.unsubscribeText)} <a href="${escapeHtml(f.unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a>` : escapeHtml(REPLY_TO_UNSUBSCRIBE)) +
-    (identity ? `<br>${escapeHtml(identity).replace(/\n/g, ", ")}` : "") +
-    `</p>`
-  );
+  const parts: string[] = [];
+  if (showsUnsubscribe(f)) {
+    parts.push(f.unsubscribeUrl ? `${escapeHtml(f.unsubscribeText)} <a href="${escapeHtml(f.unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a>` : escapeHtml(REPLY_TO_UNSUBSCRIBE));
+  }
+  if (identity) parts.push(escapeHtml(identity).replace(/\n/g, ", "));
+  if (!parts.length) return "";
+  return `<p style="margin-top:24px;color:#6b7280;font-size:12px;line-height:1.5">${parts.join("<br>")}</p>`;
 }
 

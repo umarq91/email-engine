@@ -43,7 +43,7 @@ export function WorkspaceForm({ initial }: { initial: { companyName: string; pos
           <Input id="companyName" name="companyName" defaultValue={initial.companyName} placeholder="Acme Ltd" />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="defaultTimezone">Default timezone for new campaigns</Label>
+          <Label htmlFor="defaultTimezone">Time zone for new campaigns</Label>
           <Input id="defaultTimezone" name="defaultTimezone" list="tz-list" defaultValue={initial.defaultTimezone} />
           <datalist id="tz-list">
             {zones.map((z) => (
@@ -55,12 +55,14 @@ export function WorkspaceForm({ initial }: { initial: { companyName: string; pos
       <div className="space-y-1.5">
         <Label htmlFor="postalAddress">Postal address</Label>
         <Textarea id="postalAddress" name="postalAddress" defaultValue={initial.postalAddress} rows={2} placeholder="1 Example Street, London EC1A 1AA, United Kingdom" />
-        <p className="text-xs text-muted-foreground">Shown in every email footer. Campaigns that send through Gmail can’t start until the company name and postal address are set (CAN-SPAM, PECR and CASL expect sender identification).</p>
+        <p className="text-xs text-muted-foreground">Anti-spam laws require a real company name and address, so real campaigns can’t start without them.</p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="unsubscribeText">Unsubscribe line</Label>
         <Input id="unsubscribeText" name="unsubscribeText" defaultValue={initial.unsubscribeText} />
-        <p className="text-xs text-muted-foreground">Followed by the unsubscribe link. Every email also carries one-click unsubscribe headers.</p>
+        <p className="text-xs text-muted-foreground">
+          We add the link after this sentence. If you leave it empty, people won’t see a way to opt out.
+        </p>
       </div>
       <div className="flex justify-end">
         <Button type="submit" disabled={pending}>
@@ -83,13 +85,13 @@ export function SuppressionForm() {
         submit(() => addSuppressions(value), () => setValue(""));
       }}
     >
-      <Label htmlFor="suppress">Add emails or domains</Label>
-      <Textarea id="suppress" value={value} onChange={(e) => setValue(e.target.value)} rows={3} placeholder={"jane@example.com\ncompetitor.com"} className="font-mono text-[13px]" />
+      <Label htmlFor="suppress">Add email addresses or company websites</Label>
+      <Textarea id="suppress" value={value} onChange={(e) => setValue(e.target.value)} rows={3} placeholder={"jane@example.com\ncompetitor.com"} className="text-sm" />
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">One per line or comma-separated. A domain blocks every address at it and its subdomains.</p>
+        <p className="text-xs text-muted-foreground">One per line. Add a website such as competitor.com to block everyone there.</p>
         <Button type="submit" size="sm" disabled={pending || !value.trim()}>
           {pending && <Loader2 className="animate-spin" />}
-          Add to suppression list
+          Add to list
         </Button>
       </div>
     </form>

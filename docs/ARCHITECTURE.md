@@ -135,8 +135,14 @@ processor respect.
 `src/server/sending/providers/` defines one interface (`send(account, mime)` → ids or typed
 error). Two implementations:
 
-- **Gmail** — OAuth 2.0 + `users.messages.send` over HTTPS (no SDK). Scopes: `gmail.send`,
-  `openid`, `email`.
+- **SMTP (`provider = "smtp"`)** — any mailbox with authenticated SMTP, for custom-domain addresses.
+  Host, port (465 implicit TLS, 587/2525 STARTTLS, TLS always required) and optional username are stored per
+  account; the password reuses the encrypted `encrypted_app_password` column. Implemented in
+  `providers/smtp.ts`; the connect step runs a real login check before anything is stored.
+- **Gmail** — two auth methods on one provider (`sending_accounts.auth_method`):
+  `oauth` uses OAuth 2.0 + `users.messages.send` over HTTPS (no SDK; scopes `gmail.send`,
+  `openid`, `email`); `app_password` sends the same MIME over `smtp.gmail.com:465` with nodemailer
+  (`providers/gmail-smtp.ts`) using an encrypted Google app password.
 - **Local test** — writes the `.eml` to `OUTBOX_DIR` and records the send with `is_test = true`.
   It never opens a network connection. Everywhere in the UI these sends are labelled
   **Simulated**, never "Sent". Disable with `ENABLE_TEST_SENDING=false`.
@@ -144,7 +150,7 @@ error). Two implementations:
 ## Security
 
 - Auth required on every page, action and API route except `/login`, `/setup`, `/u/*`, `/api/health`.
-- OAuth refresh/access tokens encrypted with AES-256-GCM (`ENCRYPTION_KEY`), never selected into
+- OAuth refresh/access tokens and app passwords encrypted with AES-256-GCM (`ENCRYPTION_KEY`), never selected into
   client components, never logged. Google client id/secret only from env.
 - OAuth `state` is a random nonce bound to an `httpOnly` cookie.
 - Imports validated server-side again (size, row count, email syntax) — the browser parse is only UX.

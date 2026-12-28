@@ -5,7 +5,7 @@ import { workspaceTotals } from "./analytics";
 import { db } from "./db";
 import { campaigns, emailTemplates, sendingAccounts } from "./db/schema";
 import { getDeliverabilityIssues } from "./deliverability";
-import { env, googleConfigured } from "./env";
+import { env } from "./env";
 import { getSettings } from "./settings";
 import { getWorkerStatus } from "./worker-status";
 
@@ -78,6 +78,7 @@ export async function getSetupStatus(): Promise<SetupStatus> {
         provider: sendingAccounts.provider,
         status: sendingAccounts.status,
         n: count(),
+        tested: sql<number>`(count(*) filter (where ${sendingAccounts.lastTestAt} is not null and ${sendingAccounts.lastTestError} is null))::int`,
       })
       .from(sendingAccounts)
       .where(sql`${sendingAccounts.status} <> 'disconnected'`)
@@ -90,11 +91,12 @@ export async function getSetupStatus(): Promise<SetupStatus> {
   const m = totals.messages;
   const sum = (f: (a: (typeof accounts)[number]) => boolean) => accounts.filter(f).reduce((s, a) => s + a.n, 0);
   const active = sum((a) => a.status === "active");
-  const activeGmail = sum((a) => a.status === "active" && a.provider === "gmail");
+  const activeGmail = sum((a) => a.status === "active" && a.provider !== "test");
   const activeTest = sum((a) => a.status === "active" && a.provider === "test");
   const broken = sum((a) => a.status !== "active");
-  const gmailConnected = sum((a) => a.provider === "gmail");
-  const gmailBroken = sum((a) => a.provider === "gmail" && a.status !== "active");
+  const activeGmailTested = accounts.filter((a) => a.status === "active" && a.provider !== "test").reduce((s, a) => s + a.tested, 0);
+  const gmailConnected = sum((a) => a.provider !== "test");
+  const gmailBroken = sum((a) => a.provider !== "test" && a.status !== "active");
 
   const lastSeen = worker.workers[0]?.lastSeenAt;
   const identityMissing = [!settings.companyName.trim() && "company name", !settings.postalAddress.trim() && "postal address"].filter(Boolean) as string[];
@@ -103,28 +105,28 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     {
       id: "redis",
       group: "system",
-      title: "Start Redis",
-      why: "Redis holds the sending queue. If it is down, approved emails cannot be queued or sent, even if the worker looks online.",
+      title: "Turn on the waiting line",
+      why: "Approved emails wait here for their turn. While it is off, nothing can be sent.",
       state: redisUp ? "done" : "todo",
-      detail: redisUp ? "Reachable." : "Not reachable. Start it (the project's docker-compose file runs it) and check REDIS_URL in .env.",
+      detail: redisUp ? "On." : "Off. Ask the person who looks after Email Engine to turn it on.",
       required: true,
       command: redisUp ? undefined : "docker compose up -d",
     },
     {
       id: "worker",
       group: "system",
-      title: "Start the sending worker",
-      why: "The worker is the process that actually sends approved emails. With it stopped, nothing leaves the queue.",
+      title: "Turn on email sending",
+      why: "This is what sends your approved emails, one at a time. While it is off, they wait safely.",
       state: worker.online ? "done" : "todo",
-      detail: worker.online ? `Running${lastSeen ? ` · last check-in ${formatRelative(lastSeen)}` : ""}.` : "Not running. Start it in a terminal (it also needs Redis running).",
+      detail: worker.online ? `On${lastSeen ? ` · checked ${formatRelative(lastSeen)}` : ""}.` : "Off. Ask the person who looks after Email Engine to turn it on.",
       required: true,
       command: worker.online ? undefined : "pnpm worker",
     },
     {
       id: "identity",
       group: "workspace",
-      title: "Add your sender identity",
-      why: "Every email footer must show your company name and postal address. Gmail campaigns will not start without them.",
+      title: "Add your company name and address",
+      why: "Anti-spam rules require them at the bottom of every email. Real campaigns won’t start without them.",
       state: identityMissing.length ? "todo" : "done",
       detail: identityMissing.length ? `Missing: ${identityMissing.join(" and ")}.` : `${settings.companyName}, ${settings.postalAddress.split("\n")[0]}`,
       required: true,
@@ -135,9 +137,9 @@ export async function getSetupStatus(): Promise<SetupStatus> {
       id: "deliverability",
       group: "workspace",
       title: "Make your emails look trustworthy",
-      why: "Gmail judges the footer, the links and the sender name. A link to localhost or a made-up address sends real mail to spam.",
+      why: "A real address, a working unsubscribe link and a sender name keep your emails out of spam.",
       state: trust.length ? "attention" : "done",
-      detail: trust.length ? trust.map((t) => t.title).join(". ") + "." : "Public unsubscribe address, a real postal address and a sender name are in place.",
+      detail: trust.length ? trust.map((t) => t.title).join(". ") + "." : "Your unsubscribe link, address and sender name all look good.",
       required: false,
       extra: true,
       href: trust.find((t) => t.href)?.href,
@@ -146,15 +148,15 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     {
       id: "account",
       group: "workspace",
-      title: "Connect a sending account",
-      why: "Each account has its own daily limit and spacing, which is what keeps sending safe and steady.",
+      title: "Connect an email account",
+      why: "Your campaigns are sent from this address, at a safe and steady pace.",
       state: active > 0 ? "done" : broken > 0 ? "attention" : "todo",
       detail:
         active > 0
-          ? `${plural(active, "active account")}${activeGmail ? ` · ${activeGmail} Gmail` : ""}${activeTest ? ` · ${activeTest} test (emails are simulated, not delivered)` : ""}.`
+          ? `${plural(active, "active account")}${activeGmail ? ` · ${activeGmail} real mailbox${activeGmail === 1 ? "" : "es"}` : ""}${activeTest ? ` · ${activeTest} test (practice only, nothing is delivered)` : ""}.`
           : broken > 0
             ? `${plural(broken, "account")} need attention: reconnect or reactivate ${broken === 1 ? "it" : "them"}.`
-            : "No account yet. Connect Gmail, or add a local test account to practise.",
+            : "No account yet. Connect your email, or add a test account to practise.",
       required: true,
       href: "/accounts",
       cta: active > 0 ? "Manage accounts" : broken > 0 ? "Fix accounts" : "Add an account",
@@ -162,35 +164,35 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     {
       id: "gmail",
       group: "workspace",
-      title: "Connect Gmail for real delivery",
-      why: "Test accounts only write files to a local outbox. Gmail is how emails reach real inboxes.",
+      title: "Connect a real email address",
+      why: "Test accounts are for practice only. You need a real address, such as Gmail or your company email, to reach people.",
       state: activeGmail > 0 ? "done" : gmailBroken > 0 ? "attention" : "optional",
       detail:
         activeGmail > 0
-          ? `${plural(activeGmail, "Gmail account")} ready.`
+          ? activeGmailTested >= activeGmail
+            ? `${plural(activeGmail, "mailbox", "mailboxes")} connected and test email accepted.`
+            : `${plural(activeGmail, "mailbox", "mailboxes")} connected. Send a test email from the accounts page to check it works.`
           : gmailBroken > 0
-            ? "A Gmail account needs reconnecting."
-            : googleConfigured()
-              ? "Google credentials are set. Click Connect Gmail on the accounts page."
-              : gmailConnected
-                ? "Gmail is connected but not active."
-                : "Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env first (see docs/GMAIL.md). Not needed for test mode.",
+            ? "A mailbox needs reconnecting."
+            : gmailConnected
+              ? "A mailbox is connected but not active."
+              : "Connect Gmail or an address like you@yourcompany.com. Not needed while you practise.",
       required: false,
       extra: true,
       href: "/accounts",
-      cta: activeGmail > 0 ? undefined : "Open accounts",
+      cta: activeGmail > 0 ? (activeGmailTested >= activeGmail ? undefined : "Send a test email") : "Open accounts",
     },
     {
       id: "leads",
       group: "workspace",
       title: "Import leads",
-      why: "Leads are validated and de-duplicated on import, so a campaign only ever targets usable contacts.",
+      why: "Leads are the people you want to contact. We check every address and remove duplicates for you.",
       state: totals.leads.ready > 0 ? "done" : "todo",
       detail:
         totals.leads.ready > 0
           ? `${plural(totals.leads.ready, "lead")} ready to contact${totals.leads.total > totals.leads.ready ? ` (${totals.leads.total - totals.leads.ready} not usable)` : ""}.`
           : totals.leads.total > 0
-            ? `${plural(totals.leads.total, "lead")} imported, none ready (invalid, excluded or suppressed).`
+            ? `${plural(totals.leads.total, "lead")} imported, none can be emailed (wrong address, left out, or on the do-not-email list).`
             : "No leads yet. Upload a CSV or Excel file, or add one by hand.",
       required: true,
       href: "/leads/import",
@@ -200,9 +202,9 @@ export async function getSetupStatus(): Promise<SetupStatus> {
       id: "template",
       group: "workspace",
       title: "Write an email template",
-      why: "The template is personalised for each lead. Editing one email later never changes the template.",
+      why: "Write your email once. Each person gets their own copy with their name and company filled in.",
       state: tpl.n > 0 ? "done" : "todo",
-      detail: tpl.n > 0 ? `${plural(tpl.n, "template")} saved.` : "No template yet. Use {{first_name}} and {{company}} to personalise.",
+      detail: tpl.n > 0 ? `${plural(tpl.n, "template")} saved.` : "No template yet. You can start from our example.",
       required: true,
       href: tpl.n > 0 ? "/templates" : "/templates/new",
       cta: tpl.n > 0 ? "View templates" : "Write a template",
@@ -211,9 +213,9 @@ export async function getSetupStatus(): Promise<SetupStatus> {
       id: "campaign",
       group: "campaign",
       title: "Create a campaign",
-      why: "A campaign ties a template, a set of leads and your sending accounts together with a schedule.",
+      why: "A campaign is one email, sent to a group of leads, on days and hours you choose.",
       state: camp.n > 0 ? "done" : "todo",
-      detail: camp.n > 0 ? `${plural(camp.n, "campaign")} created.` : "Pick leads, a template and a sending window.",
+      detail: camp.n > 0 ? `${plural(camp.n, "campaign")} created.` : "Choose who, what and when.",
       required: false,
       href: camp.n > 0 ? "/campaigns" : "/campaigns/new",
       cta: camp.n > 0 ? "View campaigns" : "New campaign",
@@ -221,24 +223,24 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     {
       id: "approved",
       group: "campaign",
-      title: "Review and approve messages",
-      why: "Only messages you approve are ever sent. Generate them, read them, approve the good ones.",
+      title: "Review and approve emails",
+      why: "Nothing goes out without your approval. Read each email, then approve the good ones.",
       state: m.approved + m.sent + m.simulated > 0 ? "done" : "todo",
       detail:
         m.approved + m.sent + m.simulated > 0
-          ? `${plural(m.approved + m.sent + m.simulated, "message")} approved${m.pending ? `, ${m.pending} still pending review` : ""}.`
+          ? `${plural(m.approved + m.sent + m.simulated, "email")} approved${m.pending ? `, ${m.pending} still to review` : ""}.`
           : m.pending > 0
-            ? `${plural(m.pending, "message")} waiting for your review.`
-            : "Generate messages in a campaign, then review them.",
+            ? `${plural(m.pending, "email")} waiting for your review.`
+            : "Your emails appear here once you create a campaign.",
       required: false,
       href: "/campaigns",
-      cta: m.pending > 0 ? "Review messages" : "Open campaigns",
+      cta: m.pending > 0 ? "Review emails" : "Open campaigns",
     },
     {
       id: "sent",
       group: "campaign",
       title: "Start sending",
-      why: "Approved emails go out one at a time, inside your sending window and within every limit.",
+      why: "Approved emails go out one at a time, during your sending hours.",
       state: camp.started > 0 || m.sent + m.simulated > 0 ? "done" : "todo",
       detail: m.sent + m.simulated > 0 ? `${plural(m.sent + m.simulated, "email")} sent${m.simulated ? ` (${m.simulated} simulated)` : ""}.` : "Start a campaign once it is approved.",
       required: false,

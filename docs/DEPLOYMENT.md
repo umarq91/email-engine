@@ -86,7 +86,7 @@ pnpm worker
 
 1. Open `APP_URL`. The first visitor creates the owner account, so do this right after deploying.
 2. **Settings**: company name, postal address and default timezone.
-3. **Sending Accounts → Connect Gmail** for each mailbox. Start with low limits (for example 50/day,
+3. **Email accounts → Connect an email account → Gmail** (or Sign in with Google) for each mailbox. Start with low limits (for example 50/day,
    one email every 2–3 minutes) and raise them gradually.
 4. Add teammates in **Settings → Team**.
 

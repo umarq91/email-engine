@@ -18,6 +18,7 @@ export const instant = false;
 
 export const metadata = { title: "Settings" };
 
+const REASON_LABEL = { unsubscribed: "Unsubscribed", manual: "Added by your team", bounced: "Address didn’t work", complaint: "Marked as spam" } as const;
 const REASON_TONE = { unsubscribed: "info", manual: "neutral", bounced: "warning", complaint: "danger" } as const;
 
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
@@ -38,8 +39,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <div className="space-y-6">
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm">Sender identity & compliance</CardTitle>
-            <CardDescription>Appended to every email, together with an unsubscribe link.</CardDescription>
+            <CardTitle className="text-sm">Your company details</CardTitle>
+            <CardDescription>Shown at the bottom of every email you send.</CardDescription>
           </CardHeader>
           <CardContent>
             <WorkspaceForm initial={settings} />
@@ -48,17 +49,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
 
         <Card id="suppression">
           <CardHeader>
-            <CardTitle className="text-sm">Suppression list</CardTitle>
+            <CardTitle className="text-sm">Do-not-email list</CardTitle>
             <CardDescription>
-              Addresses and domains that are never emailed. Unsubscribes are added automatically. Checked when messages are generated, when they are queued, and again right
-              before sending.
+              People and companies we will never email. Anyone who unsubscribes is added for you, and we check this list right before every email.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <SuppressionForm />
             <div className="flex items-center justify-between gap-3 border-t pt-4">
               <span className="text-sm text-muted-foreground tabular">{formatNumber(total)} entries</span>
-              <SearchInput placeholder="Search suppressions…" />
+              <SearchInput placeholder="Search this list…" />
             </div>
             {supp.length ? (
               <div className="overflow-x-auto rounded-2xl border bg-card">
@@ -79,18 +79,18 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                           {s.value}
                         </TableCell>
                         <TableCell>
-                          <Pill tone={REASON_TONE[s.reason]}>{s.reason}</Pill>
+                          <Pill tone={REASON_TONE[s.reason]}>{REASON_LABEL[s.reason]}</Pill>
                         </TableCell>
                         <TableCell className="text-muted-foreground">{formatDate(s.createdAt)}</TableCell>
                         <TableCell className="text-right">
                           <ConfirmButton
                             size="sm"
                             variant="ghost"
-                            title={`Remove ${s.value} from the suppression list?`}
+                            title={`Remove ${s.value} from the do-not-email list?`}
                             description={
                               s.reason === "unsubscribed"
                                 ? "This person unsubscribed. Emailing them again may break anti-spam law. Only remove this if they have explicitly asked to hear from you again."
-                                : "Future campaigns will be able to email this address again. Messages already skipped stay skipped."
+                                : "Future campaigns will be able to email this address again. Emails already skipped stay skipped."
                             }
                             confirmLabel="Remove"
                             destructive={s.reason === "unsubscribed"}
@@ -105,7 +105,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 </Table>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">{q ? "No matches." : "The suppression list is empty."}</p>
+              <p className="text-sm text-muted-foreground">{q ? "No matches." : "Nobody is on this list yet."}</p>
             )}
           </CardContent>
         </Card>
@@ -132,7 +132,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                     <TableRow key={u.id} className={u.disabledAt ? "text-muted-foreground" : undefined}>
                       <TableCell className="font-medium">{u.name}</TableCell>
                       <TableCell>{u.email}</TableCell>
-                      <TableCell>{u.disabledAt ? <Pill tone="neutral">Disabled</Pill> : <Pill tone={u.role === "owner" ? "brand" : "neutral"}>{u.role}</Pill>}</TableCell>
+                      <TableCell>{u.disabledAt ? <Pill tone="neutral">Disabled</Pill> : <Pill tone={u.role === "owner" ? "brand" : "neutral"}>{u.role === "owner" ? "Owner" : "Member"}</Pill>}</TableCell>
                       <TableCell className="text-muted-foreground">{formatRelative(u.lastLoginAt)}</TableCell>
                       <TableCell className="text-right">
                         {me.role === "owner" && u.role !== "owner" && (

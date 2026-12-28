@@ -40,21 +40,30 @@ export type DeliverabilityIssue = {
   cta?: string;
 };
 
-export function deliverabilityIssues(input: { appUrl: string; postalAddress: string; accountsWithoutName: number }): DeliverabilityIssue[] {
+export function deliverabilityIssues(input: { appUrl: string; postalAddress: string; accountsWithoutName: number; unsubscribeLine?: boolean }): DeliverabilityIssue[] {
   const out: DeliverabilityIssue[] = [];
-  if (!isPublicHttpsUrl(input.appUrl)) {
+  if (!isPublicHttpsUrl(input.appUrl) && input.unsubscribeLine === false) {
+    out.push({
+      id: "public_url",
+      title: "Emails carry no way to unsubscribe",
+      detail:
+        "The unsubscribe line in Settings is empty and Email Engine isn’t on a public web address, so people have no way to opt out. Email providers and anti-spam laws expect one.",
+      href: "/settings",
+      cta: "Open settings",
+    });
+  } else if (!isPublicHttpsUrl(input.appUrl)) {
     out.push({
       id: "public_url",
       title: "Unsubscribe links do not work for recipients",
       detail:
-        "APP_URL is not a public https address, so the unsubscribe link would point at your own computer. Emails go out without the one-click unsubscribe header and say to reply “unsubscribe” instead. Deploy the app on a public https address and set APP_URL in .env to it, then restart.",
+        "Email Engine isn’t on a public web address yet, so the link wouldn’t open for anyone else. Emails ask people to reply “unsubscribe” instead. Your technical person can fix this by hosting it on a public https address and setting APP_URL to match.",
     });
   }
   if (looksLikePlaceholderAddress(input.postalAddress)) {
     out.push({
       id: "placeholder_address",
       title: "The postal address looks like a placeholder",
-      detail: "A made-up address in the footer reads as spam to filters and breaks the rules on commercial email. Use the real address of your business.",
+      detail: "A made-up address makes emails look like spam and breaks the rules on business email. Use the real address of your business.",
       href: "/settings",
       cta: "Edit the address",
     });
@@ -62,8 +71,8 @@ export function deliverabilityIssues(input: { appUrl: string; postalAddress: str
   if (input.accountsWithoutName > 0) {
     out.push({
       id: "sender_name",
-      title: input.accountsWithoutName === 1 ? "A sending account has no display name" : `${input.accountsWithoutName} sending accounts have no display name`,
-      detail: "Mail from a bare address looks less personal and is judged harder. Add the name people will recognise, such as “Umar at Clipweavr”.",
+      title: input.accountsWithoutName === 1 ? "An email account has no sender name" : `${input.accountsWithoutName} email accounts have no sender name`,
+      detail: "Emails without a name look less personal and land in spam more often. Add the name people will recognise, such as “Umar at Clipweavr”.",
       href: "/accounts",
       cta: "Open accounts",
     });

@@ -16,7 +16,12 @@ import { parseSuppressionInput, skipSuppressedMessages } from "@/server/suppress
 const settingsSchema = z.object({
   companyName: z.string().trim().max(200),
   postalAddress: z.string().trim().max(500),
-  unsubscribeText: z.string().trim().min(10, "Unsubscribe text is too short").max(300),
+  // Empty leaves the visible opt-out line out of the footer.
+  unsubscribeText: z
+    .string()
+    .trim()
+    .max(300)
+    .refine((v) => v === "" || v.length >= 10, "Unsubscribe text is too short"),
   defaultTimezone: z.string().refine(isValidTimezone, "Unknown timezone"),
 });
 
