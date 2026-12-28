@@ -10,6 +10,8 @@ const schema = z.object({
     .refine((v) => Buffer.from(v, "base64").length === 32, "ENCRYPTION_KEY must be 32 bytes, base64-encoded"),
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
+  LINKEDIN_CLIENT_ID: z.string().trim().default(""),
+  LINKEDIN_CLIENT_SECRET: z.string().trim().default(""),
   ENABLE_TEST_SENDING: z
     .string()
     .optional()
