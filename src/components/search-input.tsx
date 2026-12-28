@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { Loader2, Search } from "lucide-react";
+import { useBeginNavigation } from "@/components/navigation-feedback";
 import { Input } from "@/components/ui/input";
 
 /** Debounced search box that writes `?q=` and resets pagination. */
@@ -12,6 +13,7 @@ export function SearchInput({ placeholder = "Search…", param = "q" }: { placeh
   const sp = useSearchParams();
   const [value, setValue] = useState(sp.get(param) ?? "");
   const [pending, start] = useTransition();
+  const begin = useBeginNavigation();
 
   useEffect(() => {
     const current = sp.get(param) ?? "";
@@ -21,10 +23,11 @@ export function SearchInput({ placeholder = "Search…", param = "q" }: { placeh
       if (value) next.set(param, value);
       else next.delete(param);
       next.delete("page");
+      begin(`${pathname}?${next}`);
       start(() => router.replace(`${pathname}?${next}`));
     }, 300);
     return () => clearTimeout(t);
-  }, [value, sp, param, pathname, router]);
+  }, [value, sp, param, pathname, router, begin]);
 
   return (
     <div className="relative w-full sm:w-80">

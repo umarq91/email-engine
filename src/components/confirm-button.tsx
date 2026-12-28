@@ -31,6 +31,7 @@ export function ConfirmButton({
   children,
   variant = "outline",
   size = "default",
+  className,
   destructive,
   disabled,
   onDone,
@@ -42,6 +43,7 @@ export function ConfirmButton({
   children: React.ReactNode;
   variant?: React.ComponentProps<typeof Button>["variant"];
   size?: React.ComponentProps<typeof Button>["size"];
+  className?: string;
   destructive?: boolean;
   disabled?: boolean;
   onDone?: () => void;
@@ -51,7 +53,7 @@ export function ConfirmButton({
   return (
     <AlertDialog open={open} onOpenChange={(o) => !pending && setOpen(o)}>
       <AlertDialogTrigger asChild>
-        <Button variant={variant} size={size} disabled={disabled}>
+        <Button variant={variant} size={size} className={className} disabled={disabled}>
           {children}
         </Button>
       </AlertDialogTrigger>

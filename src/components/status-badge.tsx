@@ -13,9 +13,9 @@ const TONES: Record<Tone, string> = {
   test: "bg-secondary text-secondary-foreground ring-1 ring-border",
 };
 
-export function Pill({ tone = "neutral", children, className, dot = true }: { tone?: Tone; children: React.ReactNode; className?: string; dot?: boolean }) {
+export function Pill({ tone = "neutral", children, className, dot = true, ...rest }: { tone?: Tone; children: React.ReactNode; className?: string; dot?: boolean } & React.ComponentProps<"span">) {
   return (
-    <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap", TONES[tone], className)}>
+    <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap", TONES[tone], className)} {...rest}>
       {dot && <span className="size-1.5 rounded-full bg-current opacity-80" />}
       {children}
     </span>
@@ -39,10 +39,10 @@ export function CampaignStatusBadge({ status }: { status: CampaignStatus }) {
 }
 
 const MESSAGE: Record<MessageStatus, [string, Tone]> = {
-  pending: ["Pending", "warning"],
+  pending: ["To review", "warning"],
   approved: ["Approved", "brand"],
   rejected: ["Rejected", "neutral"],
-  queued: ["Queued", "info"],
+  queued: ["Waiting to send", "info"],
   sending: ["Sending", "info"],
   sent: ["Sent", "success"],
   failed: ["Failed", "danger"],
@@ -61,10 +61,10 @@ export function MessageStatusBadge({ status, isTest }: { status: MessageStatus; 
 
 const ACCOUNT: Record<AccountStatus, [string, Tone]> = {
   active: ["Active", "success"],
-  reauth_required: ["Reconnect required", "danger"],
-  rate_limited: ["Rate limited", "warning"],
+  reauth_required: ["Needs reconnecting", "danger"],
+  rate_limited: ["Resting", "warning"],
   disconnected: ["Disconnected", "neutral"],
-  error: ["Error", "danger"],
+  error: ["Needs attention", "danger"],
 };
 
 export function AccountStatusBadge({ status }: { status: AccountStatus }) {

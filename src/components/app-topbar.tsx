@@ -30,12 +30,12 @@ export function AppTopbar({ user }: { user: { name: string; email: string } }) {
         />
       </form>
       <div className="ml-auto flex items-center gap-2">
-        <Button asChild size="icon" variant="outline" className="hidden size-11 border-0 bg-card sm:inline-flex" title="New campaign">
-          <Link href="/campaigns/new" aria-label="New campaign">
+        <Button asChild size="icon" variant="outline" className="hidden size-11 border-0 bg-card sm:inline-flex" title="New email campaign">
+          <Link href="/campaigns/new" aria-label="New email campaign">
             <Plus />
           </Link>
         </Button>
-        <Button size="icon" variant="outline" className="size-11 border-0 bg-card" aria-label="Toggle theme" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+        <Button size="icon" variant="outline" className="size-11 border-0 bg-card" aria-label="Switch between light and dark" onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
           {resolvedTheme === "dark" ? <Sun /> : <Moon />}
         </Button>
         <DropdownMenu>

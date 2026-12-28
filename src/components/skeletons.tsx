@@ -190,3 +190,152 @@ export function PanelSkeleton({ className }: { className?: string }) {
     </Card>
   );
 }
+
+/** Conversation rows: avatar, name with a time, one line of preview. */
+export function ThreadRowsSkeleton({ rows = 8 }: { rows?: number }) {
+  return (
+    <div className="space-y-1 p-2" aria-hidden>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 p-2.5">
+          <Skeleton className="size-10 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <Skeleton className={cn("h-3.5", ["w-28", "w-36", "w-24"][i % 3])} />
+              <Skeleton className="h-3 w-12" />
+            </div>
+            <Skeleton className={cn("h-3", ["w-full", "w-3/4", "w-5/6"][i % 3])} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Message bubbles on alternating sides. */
+export function BubblesSkeleton() {
+  const bubbles = ["h-10 w-1/2", "h-16 w-2/3", "ml-auto h-10 w-2/5", "h-10 w-1/3", "ml-auto h-16 w-3/5"];
+  return (
+    <div className="space-y-3 p-4" aria-hidden>
+      {bubbles.map((b, i) => <Skeleton key={i} className={cn("rounded-2xl", b)} />)}
+    </div>
+  );
+}
+
+/** The two-pane inbox. Uses the same frame as the real one (INBOX_FRAME), so nothing moves when it loads. */
+export const INBOX_FRAME = "grid h-[calc(100dvh-17rem)] min-h-[28rem] gap-0 overflow-hidden py-0 lg:grid-cols-[21rem_minmax(0,1fr)]";
+export function InboxSkeleton() {
+  return (
+    <Card className={INBOX_FRAME} aria-hidden>
+      <div className="min-h-0 overflow-hidden lg:border-r"><ThreadRowsSkeleton /></div>
+      <div className="hidden min-h-0 flex-col lg:flex">
+        <div className="flex items-center gap-3 border-b p-4">
+          <Skeleton className="size-10 rounded-full" />
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-3 w-20" />
+          </div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden"><BubblesSkeleton /></div>
+        <div className="border-t p-4"><Skeleton className="h-16 w-full rounded-lg" /></div>
+      </div>
+    </Card>
+  );
+}
+
+/** The template editor: fields on the left, a live preview on the right. */
+export function EditorSkeleton() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-2" aria-hidden>
+      <Card>
+        <CardContent className="space-y-5">
+          {["h-9", "h-9", "h-64"].map((h, i) => (
+            <div key={i} className="space-y-2">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className={cn("w-full rounded-lg", h)} />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="space-y-4">
+          <Skeleton className="h-5 w-32" />
+          <Skeleton className="h-9 w-full rounded-lg" />
+          <Skeleton className="h-64 w-full rounded-xl" />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** Message review: the list of people beside the open email. */
+export function ReviewSkeleton() {
+  return (
+    <div className="space-y-3" aria-hidden>
+      <Skeleton className="h-11 w-full rounded-2xl" />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <Card className="py-0"><ListRowsSkeleton rows={8} /></Card>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-40" />
+              <Skeleton className="h-3 w-52" />
+            </div>
+            <div className="flex gap-2">
+              <Skeleton className="h-8 w-20 rounded-full" />
+              <Skeleton className="h-8 w-24 rounded-full" />
+            </div>
+          </div>
+          <Skeleton className="h-96 w-full rounded-2xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** One LinkedIn campaign: numbers, daily progress, then the list of people. */
+export function LinkedInQueueSkeleton() {
+  return (
+    <div className="space-y-4" aria-hidden>
+      <div className="flex flex-wrap items-center gap-3">
+        <Skeleton className="h-9 w-64 rounded-xl" />
+        <Skeleton className="h-6 w-20 rounded-full" />
+        <Skeleton className="h-8 w-44 rounded-full sm:ml-auto" />
+      </div>
+      <div className="grid grid-cols-2 gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => (
+          <div key={i} className="space-y-2">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-7 w-12" />
+          </div>
+        ))}
+      </div>
+      <Skeleton className="h-11 w-full rounded-xl" />
+      <div className="flex gap-6 border-b pb-3">
+        <Skeleton className="h-5 w-20" />
+        <Skeleton className="h-5 w-28" />
+      </div>
+      <div className="overflow-hidden rounded-2xl border bg-card">
+        <div className="flex gap-2 border-b p-4">
+          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-8 w-24 rounded-full" />)}
+        </div>
+        <ul className="divide-y">
+          {Array.from({ length: 5 }, (_, i) => (
+            <li key={i} className="flex items-center gap-4 px-4 py-3">
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className={cn("h-3.5", i % 2 ? "w-32" : "w-40")} />
+                <Skeleton className="h-3 w-24" />
+              </div>
+              <Skeleton className="h-6 w-24 rounded-full" />
+              <Skeleton className="h-8 w-20 rounded-full" />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** The rounded filter bar on its own, without a search box. */
+export function TabsSkeleton({ className = "w-full max-w-xl" }: { className?: string }) {
+  return <Skeleton className={cn("h-10 rounded-full", className)} aria-hidden />;
+}

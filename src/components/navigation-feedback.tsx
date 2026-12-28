@@ -11,10 +11,37 @@ import { EASE_OUT } from "@/components/motion";
  * progress line runs along the top until the page has changed.
  */
 const PendingContext = createContext<string | null>(null);
+const BeginContext = createContext<(href: string) => void>(() => {});
 
 /** The destination path of a navigation in progress, or null. */
 export function usePendingHref() {
   return useContext(PendingContext);
+}
+
+/** Announce a navigation made in code (router.push, router.replace). Links are noticed on their own. */
+export function useBeginNavigation() {
+  return useContext(BeginContext);
+}
+
+/**
+ * Results that change with the address of the page they are on (a tab, a filter, a search, the next page). Next.js
+ * keeps the old results up while new ones load and does not show loading.tsx again, so this shows the placeholder.
+ * The old results stay mounted, so nothing typed or ticked is lost if the navigation is abandoned.
+ */
+export function PendingResults({ fallback, children }: { fallback: React.ReactNode; children: React.ReactNode }) {
+  const pathname = usePathname();
+  const busy = usePendingHref()?.split("?")[0] === pathname;
+  return (
+    <>
+      {busy && (
+        <div role="status" aria-busy="true" className="animate-in-fade">
+          <span className="sr-only">Loading results</span>
+          {fallback}
+        </div>
+      )}
+      <div hidden={busy}>{children}</div>
+    </>
+  );
 }
 
 function Tracker({ children }: { children: React.ReactNode }) {
@@ -52,6 +79,7 @@ function Tracker({ children }: { children: React.ReactNode }) {
   }, [pending]);
 
   return (
+    <BeginContext.Provider value={setPending}>
     <PendingContext.Provider value={pending}>
       <AnimatePresence>
         {pending && (
@@ -67,6 +95,7 @@ function Tracker({ children }: { children: React.ReactNode }) {
       </AnimatePresence>
       {children}
     </PendingContext.Provider>
+    </BeginContext.Provider>
   );
 }
 

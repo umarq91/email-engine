@@ -35,8 +35,8 @@ export function DeliveryGauge({ data }: { data: GaugeData }) {
             endAngle={0}
             cx="50%"
             cy="100%"
-            innerRadius="68%"
-            outerRadius="100%"
+            innerRadius="146%"
+            outerRadius="196%"
             paddingAngle={shown.length > 1 ? 2 : 0}
             cornerRadius={14}
             stroke="none"
@@ -52,7 +52,7 @@ export function DeliveryGauge({ data }: { data: GaugeData }) {
       </ChartContainer>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center">
         <div className="text-4xl leading-none font-semibold tracking-tight tabular">{pct}%</div>
-        <div className="mt-1 text-xs text-muted-foreground">Delivered</div>
+        <div className="mt-1 text-xs text-muted-foreground">Sent</div>
       </div>
     </div>
   );

@@ -26,11 +26,11 @@ export function PageHeader({
         </Link>
       )}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0 space-y-1.5">
+        <div className="min-w-0 space-y-1.5 lg:min-w-[16rem]">
           <h1 className="text-3xl leading-tight font-semibold tracking-tight break-words">{title}</h1>
           {description && <div className="text-sm text-muted-foreground">{description}</div>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2 lg:max-w-[62%] lg:justify-end">{actions}</div>}
       </div>
       {children}
     </div>
