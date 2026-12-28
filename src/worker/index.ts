@@ -7,6 +7,7 @@ import { closeDb, db } from "@/server/db";
 import { workerHeartbeats } from "@/server/db/schema";
 import { env } from "@/server/env";
 import { logger } from "@/server/logger";
+import { linkedinAutoTick } from "@/server/linkedin-auto";
 import { dispatchTick } from "@/server/sending/dispatcher";
 import { processSendJob, RetryableSendError } from "@/server/sending/processor";
 import { createRedis, createSendQueue, MAX_SEND_ATTEMPTS, SEND_QUEUE_NAME, type SendJobData } from "@/server/sending/queue";
@@ -49,10 +50,8 @@ async function main() {
     await db.delete(workerHeartbeats).where(lt(workerHeartbeats.lastSeenAt, new Date(Date.now() - 24 * 3600_000)));
   };
 
-  let ticking = false;
-  const tick = async () => {
-    if (ticking) return;
-    ticking = true;
+  let activeTick: Promise<void> | undefined;
+  const runTick = async () => {
     try {
       await beat();
       const s = await dispatchTick({ queue });
@@ -61,14 +60,32 @@ async function main() {
       }
     } catch (err) {
       logger.error("dispatch tick failed", { err });
-    } finally {
-      ticking = false;
     }
+  };
+  const tick = () => {
+    if (activeTick) return activeTick;
+    activeTick = runTick().finally(() => { activeTick = undefined; });
+    return activeTick;
   };
 
   await tick();
   const timer = setInterval(tick, config.DISPATCH_INTERVAL_MS);
   logger.info("worker started", { workerId, concurrency: config.WORKER_CONCURRENCY, dispatchMs: config.DISPATCH_INTERVAL_MS });
+
+  // Unattended LinkedIn sending (see linkedin-auto.ts): off unless explicitly turned on at the deployment
+  // level, in addition to each campaign's own opt-in. One tick at a time, same single-flight guard as the
+  // email dispatcher above, since this assumes a single worker process (see linkedin-auto.ts's own notes).
+  let activeLinkedinTick: Promise<void> | undefined;
+  const linkedinTick = () => {
+    if (activeLinkedinTick) return activeLinkedinTick;
+    activeLinkedinTick = linkedinAutoTick()
+      .then((result) => { if (result.picked) logger.info("linkedin auto-send tick", result); })
+      .catch((err) => logger.error("linkedin auto-send tick failed", { err }))
+      .finally(() => { activeLinkedinTick = undefined; });
+    return activeLinkedinTick;
+  };
+  const linkedinTimer = config.LINKEDIN_AUTO_ENABLED ? setInterval(linkedinTick, config.LINKEDIN_AUTO_INTERVAL_MS) : undefined;
+  if (config.LINKEDIN_AUTO_ENABLED) logger.info("linkedin auto-send enabled", { intervalMs: config.LINKEDIN_AUTO_INTERVAL_MS });
 
   let stopping = false;
   const shutdown = async (signal: string) => {
@@ -76,8 +93,9 @@ async function main() {
     stopping = true;
     logger.info("worker stopping", { signal });
     clearInterval(timer);
+    if (linkedinTimer) clearInterval(linkedinTimer);
     // Let in-flight sends finish so nothing is left in `sending`.
-    await worker.close();
+    await Promise.all([worker.close(), activeTick, activeLinkedinTick]);
     await queue.close();
     await db.delete(workerHeartbeats).where(eq(workerHeartbeats.workerId, workerId)).catch(() => {});
     queueConn.disconnect();

@@ -24,6 +24,11 @@ const schema = z.object({
   DEFAULT_SENDING_ACCOUNT: z.string().trim().toLowerCase().optional().default(""),
   DISPATCH_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  /** Deployment-level kill switch for unattended LinkedIn sending (see `linkedin-auto.ts`). A campaign's own
+   * "Turn on auto-sending" flag is not enough by itself — this must also be explicitly "true" on whichever
+   * host runs the worker, so enabling it always takes two deliberate opt-ins, not one. */
+  LINKEDIN_AUTO_ENABLED: z.string().optional().transform((v) => v === "true"),
+  LINKEDIN_AUTO_INTERVAL_MS: z.coerce.number().int().min(30_000).default(90_000),
 });
 
 export type Env = z.infer<typeof schema>;
