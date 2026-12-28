@@ -1,7 +1,8 @@
-# Email Engine
+# Prospect Engine
 
-A self-hosted outreach tool for internal teams: import leads, write a template, generate one
-personalised email per lead, review and approve them, and send them through Gmail at a safe pace.
+A self-hosted outreach tool for internal teams with two channels: email campaigns and
+LinkedIn outreach. Import leads, personalise messages, review them, and track outcomes.
+Email sends use configured mailboxes; LinkedIn actions are completed by a person on LinkedIn.
 
 Everything is deterministic and local. There are no AI APIs, no paid enrichment or
 verification services, and no open or click tracking.
@@ -10,8 +11,9 @@ verification services, and no open or click tracking.
 CSV/XLSX → leads → template → generated messages → review & approve → queue → Gmail → analytics
 ```
 
-Nothing is sent unless a person approved that specific message. Edits apply to one email only and
-never change the template.
+Email is never sent unless a person approved that specific message. Edits apply to one email only and
+never change the template. The LinkedIn module works with a free personal account and helps plan and
+record invitations, acceptances, and first messages; it does not automate LinkedIn's website.
 
 ## What's in the box
 
@@ -24,14 +26,18 @@ never change the template.
 | Campaigns | Draft → Ready for review → Approved → Scheduled/Sending → Paused → Completed/Cancelled. Each campaign has its own timezone, sending window, sending days, daily cap and interval. |
 | Review | Keyboard-driven review workspace (`j`/`k`, `a`, `r`, `e`, `x`), bulk approve or reject, inline edits, and reset-to-template. Messages with missing data can't be bulk-approved. |
 | Sending | BullMQ worker with Postgres as the source of truth. One message per account per interval (±15 % jitter). Enforces per-account rolling 24 h limits and per-campaign daily caps. Transient errors are retried; unknown outcomes are never retried. Recovers cleanly after restarts. |
-| Gmail | OAuth 2.0 with the `gmail.send` scope only. Refresh tokens are encrypted with AES-256-GCM. Multiple accounts are supported. |
+| Own-domain mailbox | Any address with authenticated SMTP (Zoho, Namecheap, Hostinger, GoDaddy, Microsoft 365, cPanel hosting…): server, port 465/587 and login, always over TLS. See [docs/SMTP.md](docs/SMTP.md). |
+| Gmail | Either an **app password** (address + 16 letters, sent over Gmail SMTP) or OAuth 2.0 with the `gmail.send` scope only. Secrets are encrypted with AES-256-GCM. Multiple accounts are supported. |
 | Compliance | Unsubscribe link plus RFC 8058 one-click headers, a suppression list (addresses and domains, checked three times), a company name and postal address footer (required before Gmail sending), and an audit log. |
 | Test mode | A local provider that writes `.eml` files to `OUTBOX_DIR`. These messages are labelled **Simulated** everywhere and never delivered. |
+| LinkedIn | Import profile URLs, create a campaign with an initial message template and optional connection note, work through a compact task list, record actual outcomes and manage workload targets. No InMail or automated follow-ups. |
 
 Read more:
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): processes, data model, sending engine and security.
 - [docs/GMAIL.md](docs/GMAIL.md): Gmail limits and Google Cloud OAuth setup.
+- [docs/SMTP.md](docs/SMTP.md): connecting an address on your own domain (info@yourcompany.com).
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): Supabase, Redis, hosting the web app and the worker.
+- [docs/LINKEDIN.md](docs/LINKEDIN.md): free-account workflow, templates, targets and manual confirmation.
 
 ## Requirements
 
@@ -82,8 +88,8 @@ pnpm worker:dev
 
 Open http://localhost:3000. The first visit asks you to create the owner account.
 
-Without Google credentials, **Connect Gmail** is disabled and explains why. Use **Add test account**
-on the Sending Accounts page to try the whole workflow. Messages are written to `.outbox/` and shown
+To send real email, use **Connect an email account → Gmail** on the Email accounts page (no Google Cloud
+setup needed). To try the whole workflow without delivering anything, use **Add test account**. Messages are written to `.outbox/` and shown
 as *Simulated*.
 
 A messy sample file is in [samples/leads-sample.csv](samples/leads-sample.csv). It has mixed-case
@@ -98,8 +104,9 @@ company and a formula cell.
 | `REDIS_URL` | yes | Redis for the BullMQ queue. |
 | `APP_URL` | yes | Public base URL. Used for the OAuth redirect and unsubscribe links. |
 | `APP_SECRET` | yes | 32+ random bytes (base64). Signs unsubscribe links and OAuth state. |
-| `ENCRYPTION_KEY` | yes | Exactly 32 random bytes (base64). Encrypts OAuth tokens at rest. |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | for Gmail | OAuth client from Google Cloud. See [docs/GMAIL.md](docs/GMAIL.md). |
+| `ENCRYPTION_KEY` | yes | Exactly 32 random bytes (base64). Encrypts OAuth tokens and app passwords at rest. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | for Gmail | Only for "Sign in with Google" (app passwords need no env vars). See [docs/GMAIL.md](docs/GMAIL.md). |
+| `LINKEDIN_CLIENT_ID` / `LINKEDIN_CLIENT_SECRET` | no | Optional identity-only sign-in with LinkedIn. Requires an HTTPS `APP_URL` and the registered `/api/linkedin/callback` redirect. Does not enable messaging or invitations. |
 | `ENABLE_TEST_SENDING` | no (default `true`) | Allows local test accounts. Set to `false` in production. |
 | `OUTBOX_DIR` | no (default `./.outbox`) | Where test sends are written. |
 | `DISPATCH_INTERVAL_MS` | no (default `10000`) | How often the worker schedules new sends. |
@@ -111,12 +118,19 @@ token, secret, password, cookie and authorization fields.
 
 ## Gmail
 
+Easiest: turn on 2-Step Verification, create an app password at
+https://myaccount.google.com/apppasswords, then **Email accounts → Connect an email account → Gmail** and
+enter the address plus the 16 letters. Nothing to configure in `.env`.
+
+Prefer Google sign-in instead? That needs an OAuth client:
+
 1. Create an OAuth client (type: Web application) in Google Cloud and enable the Gmail API.
 2. Add `${APP_URL}/api/google/callback` as an authorised redirect URI.
 3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then restart the web app.
-4. In **Settings**, enter your company name and postal address. Campaigns that use Gmail can't start
-   without them.
-5. On **Sending Accounts**, click **Connect Gmail**.
+4. On **Email accounts**, choose **Connect an email account → Sign in with Google**.
+
+Either way, enter your company name and postal address in **Settings**: campaigns that use Gmail
+can't start without them.
 
 Full steps, consent-screen choices (Internal vs External, and the 7-day token expiry for unverified
 External apps) and Gmail's sending limits are in [docs/GMAIL.md](docs/GMAIL.md). Defaults are

@@ -8,16 +8,16 @@ web
 
 ## Users
 Inferred from the repository and the original brief; confirm.
-A small internal team at Clipweavr running cold-outreach campaigns. They work at a desk, in long sessions: importing lead lists, reviewing generated emails one by one, approving them, and watching sends. They are not the recipients of any email.
+A small internal team at Clipweavr running outreach campaigns. They import lead lists, review personalised messages, approve email sends, and work through LinkedIn invitations and initial messages.
 
 ## Product Purpose
-A self-hosted internal email outreach platform. Flow: CSV upload, lead processing, template, personalisation, review, approval, sending queue, analytics. Success is the team sending the right emails to the right people without mistakes, interruptions or lost work.
+A self-hosted internal prospect and outreach platform. Email follows CSV upload, lead processing, templates, personalisation, review, approval, sending queue and analytics. LinkedIn uses profile lists, connection requests, confirmed acceptances, personalised first messages and activity tracking. Success is the team reaching relevant people while keeping accurate records and avoiding duplicate work.
 
 ## Positioning
-Nothing is sent unless a person approved that exact message. Everything is deterministic and local: no AI generation, no paid enrichment or verification services. Real sends and simulated test sends are always shown as different things.
+Email sends require approval of the exact message. LinkedIn outreach requires a person to perform actions on LinkedIn and record what happened. Message generation is deterministic and local: no AI generation, no paid enrichment or verification services. Real email sends and simulated test sends are always shown as different things.
 
 ## Operating Context
-Runs on the team's own infrastructure: Next.js app, a separate sending worker, Postgres (Supabase) and Redis. Gmail sending through the team's own Google OAuth client, or a clearly labelled local test mode that writes `.eml` files and delivers nothing. Sending is paced per account (daily limit, minimum interval, sending window).
+Runs on the team's own infrastructure: Next.js app, a separate email sending worker, Postgres (Supabase) and Redis. Gmail sending through the team's own Google OAuth client, or a clearly labelled local test mode that writes `.eml` files and delivers nothing. Email sending is paced per account (daily limit, minimum interval, sending window). LinkedIn campaigns use a free personal account, a reusable personalised initial message template, and adjustable workload targets for manual actions. LinkedIn identity sign-in is optional and does not grant permission to perform outreach on the member's behalf.
 
 ## Capabilities and Constraints
 - No AI of any kind in V1, no paid third-party APIs.
@@ -25,6 +25,8 @@ Runs on the team's own infrastructure: Next.js app, a separate sending worker, P
 - Never send to suppressed contacts. Every email carries an unsubscribe link and one-click headers.
 - Tokens and secrets never reach the browser or logs.
 - No promise of unlimited sending; limits are always visible.
+- LinkedIn supports branching sequences of connection requests, messages, profile views, follows, likes, comments, endorsements, custom tasks, waits and conditions. The operator performs every action on LinkedIn and records the outcome; nothing is sent automatically. Every step is tracked per person and per campaign. No InMail.
+- LinkedIn workload targets are internal planning controls; they are not platform quotas or guarantees against account restriction. The compact queue and history distinguish manually confirmed actions from pending work.
 - No fake buttons, placeholders or mock sends in the finished product.
 - Open decision: the real postal address (a placeholder is in Settings for now).
 
