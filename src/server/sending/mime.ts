@@ -48,7 +48,8 @@ export type BuildMimeInput = {
   to: string;
   subject: string;
   body: string;
-  footer: Footer;
+  /** Null for system messages such as an account test email: no unsubscribe or identity footer. */
+  footer: Footer | null;
   /** The one-click endpoint. Null when it would not be reachable by recipients: the headers are then left out rather than pointing somewhere broken. */
   unsubscribePostUrl: string | null;
   date?: Date;
@@ -60,11 +61,11 @@ export type BuiltMime = { raw: string; rfcMessageId: string; text: string; html:
 export function buildMime(input: BuildMimeInput): BuiltMime {
   if (/[\r\n]/.test(input.to) || /[\r\n]/.test(input.from.email)) throw new Error("Header injection attempt");
   const rfcMessageId = `<${input.messageId}.${randomBytes(4).toString("hex")}@${emailDomain(input.from.email) || "email-engine.local"}>`;
-  const text = `${bodyToText(input.body)}\n\n${footerText(input.footer)}\n`;
+  const text = input.footer ? `${bodyToText(input.body)}\n\n${footerText(input.footer)}\n` : `${bodyToText(input.body)}\n`;
   const html =
     `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#111827">` +
     bodyToHtml(input.body) +
-    footerHtml(input.footer) +
+    (input.footer ? footerHtml(input.footer) : "") +
     `</body></html>`;
   const boundary = `ee_${randomBytes(12).toString("hex")}`;
   const headers = [

@@ -1,10 +1,12 @@
 import type { SendingAccount } from "../../db/schema";
 import { gmailProvider } from "./gmail";
+import { smtpProvider } from "./smtp";
 import { testProvider } from "./test";
 import type { EmailProvider } from "./types";
 
 const registry: Record<SendingAccount["provider"], EmailProvider> = {
   gmail: gmailProvider,
+  smtp: smtpProvider,
   test: testProvider,
 };
 

@@ -51,7 +51,10 @@ export const messageStatus = pgEnum("message_status", [
   "skipped",
 ]);
 
-export const accountProvider = pgEnum("account_provider", ["gmail", "test"]);
+export const accountProvider = pgEnum("account_provider", ["gmail", "smtp", "test"]);
+
+/** How a Gmail account proves it may send: Google OAuth (Gmail API) or an app password (Gmail SMTP). */
+export const accountAuthMethod = pgEnum("account_auth_method", ["oauth", "app_password", "password"]);
 
 export const accountStatus = pgEnum("account_status", [
   "active",
@@ -245,6 +248,13 @@ export const sendingAccounts = pgTable(
     /** AES-256-GCM ciphertext (see server/crypto.ts). Never sent to the browser. */
     encryptedRefreshToken: text("encrypted_refresh_token"),
     encryptedAccessToken: text("encrypted_access_token"),
+    authMethod: accountAuthMethod("auth_method").notNull().default("oauth"),
+    /** AES-256-GCM ciphertext of a Google app password, or of the SMTP password for provider "smtp". Never sent to the browser. */
+    encryptedAppPassword: text("encrypted_app_password"),
+    /** Provider "smtp" only: the mail server this mailbox sends through. The login name defaults to the address. */
+    smtpHost: text("smtp_host"),
+    smtpPort: integer("smtp_port"),
+    smtpUsername: text("smtp_username"),
     accessTokenExpiresAt: tsz("access_token_expires_at"),
     scopes: text("scopes"),
     dailyLimit: integer("daily_limit").notNull().default(100),
@@ -254,6 +264,9 @@ export const sendingAccounts = pgTable(
     rateLimitedUntil: tsz("rate_limited_until"),
     lastError: text("last_error"),
     lastUsedAt: tsz("last_used_at"),
+    /** Last "send a test email" attempt on this account, and the provider's error if it failed. Reset whenever credentials change. */
+    lastTestAt: tsz("last_test_at"),
+    lastTestError: text("last_test_error"),
     connectedBy: uuid("connected_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

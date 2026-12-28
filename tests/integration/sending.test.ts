@@ -84,6 +84,12 @@ describe("sender identity", () => {
     await expect(startCampaign(campaign.id, user.id)).resolves.toMatchObject({ status: "sending" });
   });
 
+  it("an own-domain (SMTP) mailbox is held to the same rule as Gmail", async () => {
+    const { campaign, user } = await setupCampaign({ leadCount: 1, start: false, account: { provider: "smtp", authMethod: "password", email: "info@clip.test", smtpHost: "mail.clip.test", smtpPort: 465 } });
+    await db.insert(appSettings).values({ id: 1 }).onConflictDoUpdate({ target: appSettings.id, set: { companyName: "", postalAddress: "" } });
+    await expect(startCampaign(campaign.id, user.id)).rejects.toThrow(/postal address/);
+  });
+
   it("test-only campaigns may start without them (nothing is delivered)", async () => {
     const { campaign, user } = await setupCampaign({ leadCount: 1, start: false });
     await expect(startCampaign(campaign.id, user.id)).resolves.toMatchObject({ status: "sending" });

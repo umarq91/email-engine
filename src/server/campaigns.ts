@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, ne, notInArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { hhmmToMinute, isValidTimezone, scheduledInstant } from "@/lib/schedule";
 import { personalize } from "@/lib/template";
@@ -103,11 +103,11 @@ async function addLeadsFromSource(tx: Tx, campaignId: string, source: Enrollment
 export async function createCampaign(input: unknown, source: LeadSource, userId: string, forReview = false) {
   const s = campaignSettingsSchema.parse(input);
   return db.transaction(async (tx) => {
-    if (forReview && !s.templateId) throw new CampaignError("Choose a template or save the sample email in Message.");
+    if (forReview && !s.templateId) throw new CampaignError("Choose a template or save the sample email in the Email step.");
     if (s.templateId && forReview) {
       const [template] = await tx.select({ archived: emailTemplates.archivedAt }).from(emailTemplates)
         .where(eq(emailTemplates.id, s.templateId)).for("share");
-      if (!template || template.archived) throw new CampaignError("This template is no longer available. Choose another in Message.");
+      if (!template || template.archived) throw new CampaignError("This template is no longer available. Choose another in the Email step.");
     }
     const [c] = await tx.insert(campaigns).values({ ...toColumns(s), createdBy: userId }).returning();
     await setAccounts(tx, c.id, s.sendingAccountIds);
@@ -182,7 +182,7 @@ export async function generateMessages(campaignId: string, userId: string): Prom
 async function generateInTransaction(tx: Tx, campaignId: string, userId: string): Promise<GenerateResult> {
   const [c] = await tx.select().from(campaigns).where(eq(campaigns.id, campaignId)).for("update");
   if (!c) throw new CampaignError("Campaign not found");
-  if (!EDITABLE_CAMPAIGN_STATUSES.includes(c.status)) throw new CampaignError("Messages can only be generated before sending starts.");
+  if (!EDITABLE_CAMPAIGN_STATUSES.includes(c.status)) throw new CampaignError("Emails can only be prepared before sending starts.");
   if (!c.templateId) throw new CampaignError("Choose a template first.");
   const [t] = await tx.select().from(emailTemplates).where(eq(emailTemplates.id, c.templateId));
   if (!t) throw new CampaignError("The selected template no longer exists.");
@@ -319,7 +319,7 @@ export type MessageSelection = { ids: string[] } | { filter: ReviewFilter; q?: s
 async function lockReviewable(tx: Tx, campaignId: string): Promise<Campaign> {
   const [c] = await tx.select().from(campaigns).where(eq(campaigns.id, campaignId)).for("update");
   if (!c) throw new CampaignError("Campaign not found");
-  if (!REVIEWABLE_CAMPAIGN_STATUSES.includes(c.status)) throw new CampaignError("Generate messages before reviewing.");
+  if (!REVIEWABLE_CAMPAIGN_STATUSES.includes(c.status)) throw new CampaignError("Prepare the emails before reviewing them.");
   return c;
 }
 
@@ -440,7 +440,7 @@ export async function resetMessageToTemplate(messageId: string, userId: string) 
     if (!m) throw new CampaignError("Message not found");
     const c = await lockReviewable(tx, m.campaignId);
     if (!["pending", "approved", "rejected"].includes(m.status)) throw new CampaignError("This message can no longer be changed.");
-    if (!c.subjectTemplate || !c.bodyTemplate) throw new CampaignError("This campaign has no template snapshot.");
+    if (!c.subjectTemplate || !c.bodyTemplate) throw new CampaignError("This campaign no longer has a template to go back to.");
     const [lead] = await tx.select().from(leads).where(eq(leads.id, m.leadId));
     const r = personalize({ subject: c.subjectTemplate, body: c.bodyTemplate }, lead);
     const [row] = await tx
@@ -506,7 +506,7 @@ async function activeAccountCount(tx: Tx, campaignId: string) {
 
 /**
  * Commercial email must identify the sender with a valid postal address (CAN-SPAM, PECR, CASL).
- * Real (Gmail) sending is refused until Settings has a company name and postal address; local
+ * Real sending (any mailbox but a local test account) is refused until Settings has a company name and postal address; local
  * test accounts never deliver anything, so they are allowed without it.
  */
 async function assertSenderIdentity(tx: Tx, campaignId: string) {
@@ -514,7 +514,7 @@ async function assertSenderIdentity(tx: Tx, campaignId: string) {
     .select({ n: count() })
     .from(campaignSendingAccounts)
     .innerJoin(sendingAccounts, eq(sendingAccounts.id, campaignSendingAccounts.sendingAccountId))
-    .where(and(eq(campaignSendingAccounts.campaignId, campaignId), eq(sendingAccounts.provider, "gmail"), notInArray(sendingAccounts.status, ["disconnected"])));
+    .where(and(eq(campaignSendingAccounts.campaignId, campaignId), ne(sendingAccounts.provider, "test"), notInArray(sendingAccounts.status, ["disconnected"])));
   if (!n) return;
   const [settings] = await tx.select().from(appSettings).where(eq(appSettings.id, 1));
   if (!settings?.companyName.trim() || !settings.postalAddress.trim()) {
@@ -538,7 +538,7 @@ export async function startCampaign(id: string, userId: string) {
   return db.transaction(async (tx) => {
     const c = await lock(tx, id);
     const counts = await countByStatus(tx, id);
-    if (!counts.approved && !counts.queued) throw new CampaignError("There are no approved messages to send.");
+    if (!counts.approved && !counts.queued) throw new CampaignError("There are no approved emails to send yet.");
     if (!(await activeAccountCount(tx, id))) throw new CampaignError("Add a connected sending account first.");
     await assertSenderIdentity(tx, id);
     if (c.status === "ready_for_review") throw new CampaignError("Mark the campaign as approved before sending.");

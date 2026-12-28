@@ -12,7 +12,7 @@ export type SenderKind = "personal_gmail" | "custom_domain" | "test";
 
 export type PacingAccount = { kind: SenderKind; dailyLimit: number };
 
-export function senderKind(a: { email: string; provider: "gmail" | "test" }): SenderKind {
+export function senderKind(a: { email: string; provider: "gmail" | "smtp" | "test" }): SenderKind {
   if (a.provider === "test") return "test";
   const domain = a.email.split("@")[1]?.toLowerCase() ?? "";
   return domain === "gmail.com" || domain === "googlemail.com" ? "personal_gmail" : "custom_domain";
@@ -106,7 +106,7 @@ export function evaluatePace(i: PaceInput): PaceResult {
     // Window.
     if (i.windowMinutes < 120 && perDay > 10) add("caution", "Squeezing the emails into under 2 hours makes them arrive in a burst. A working-day window of 6 to 8 hours is gentler.");
     const fits = Math.floor((i.windowMinutes * 60) / Math.max(10, i.intervalSeconds)) * n;
-    if (fits < perDay && i.windowMinutes > 0) add("caution", `At this gap the window only fits about ${fits} emails a day, so your limit of ${perDay} will not be reached. Widen the window or shorten the gap.`);
+    if (fits < perDay && i.windowMinutes > 0) add("caution", `At this gap the sending day only fits about ${fits} emails a day, so your limit of ${perDay} will not be reached. Allow more hours or shorten the gap.`);
     if (i.weekend) add("caution", "Weekend sending is more likely to look automated, and business emails usually do better on weekdays.");
   }
 

@@ -3,6 +3,7 @@ import { decryptSecret, encryptSecret } from "../../crypto";
 import { db } from "../../db";
 import { sendingAccounts, type SendingAccount } from "../../db/schema";
 import { env } from "../../env";
+import { sendViaSmtp } from "./gmail-smtp";
 import { SendError, type EmailProvider, type SendResult } from "./types";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -180,7 +181,8 @@ export function classifyGmailResponse(status: number, body: unknown, retryAfterH
 
 export const gmailProvider: EmailProvider = {
   kind: "gmail",
-  async send(account, raw): Promise<SendResult> {
+  async send(account, raw, meta): Promise<SendResult> {
+    if (account.authMethod === "app_password") return sendViaSmtp(account, raw, meta);
     const attempt = async (token: string) => {
       try {
         return await fetch(SEND_URL, {
