@@ -5,6 +5,8 @@ import { FilterTabs } from "@/components/filter-tabs";
 import { PageHeader } from "@/components/page-header";
 import { SendProgress } from "@/components/stat";
 import { CampaignStatusBadge } from "@/components/status-badge";
+import { PendingResults } from "@/components/navigation-feedback";
+import { TableSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatNumber, formatPercent, formatRelative } from "@/lib/format";
@@ -28,8 +30,8 @@ export default async function CampaignsPage({ searchParams }: PageProps<"/campai
   return (
     <>
       <PageHeader
-        title="Campaigns"
-        description="Each campaign personalises one template for a set of leads, waits for approval, then sends at a controlled pace."
+        title="Email campaigns"
+        description="Choose who to email, check every message, then we send them at a safe pace."
         actions={
           <Button asChild>
             <Link href="/campaigns/new">
@@ -42,7 +44,7 @@ export default async function CampaignsPage({ searchParams }: PageProps<"/campai
         <EmptyState
           icon={Send}
           title="No campaigns yet"
-          description="Create a campaign, pick leads and a template, then review every message before anything is sent."
+          description="Choose your leads and an email. You check every message before anything is sent."
           action={
             <Button asChild>
               <Link href="/campaigns/new">
@@ -61,7 +63,7 @@ export default async function CampaignsPage({ searchParams }: PageProps<"/campai
             items={[
               { value: "all", label: "All", count: everything.length },
               { value: "draft", label: "Draft", count: countOf(["draft"]) },
-              { value: "ready_for_review", label: "In review", count: countOf(["ready_for_review"]) },
+              { value: "ready_for_review", label: "To review", count: countOf(["ready_for_review"]) },
               { value: "approved", label: "Approved", count: countOf(["approved"]) },
               { value: "sending", label: "Sending", count: countOf(["sending"]) },
               { value: "scheduled", label: "Scheduled", count: countOf(["scheduled"]) },
@@ -69,6 +71,7 @@ export default async function CampaignsPage({ searchParams }: PageProps<"/campai
               { value: "completed", label: "Completed", count: countOf(["completed"]) },
             ]}
           />
+          <PendingResults fallback={<TableSkeleton columns={6} rows={6} />}>
           <div className="overflow-x-auto rounded-2xl border bg-card">
             <Table>
               <TableHeader>
@@ -120,6 +123,7 @@ export default async function CampaignsPage({ searchParams }: PageProps<"/campai
               </TableBody>
             </Table>
           </div>
+          </PendingResults>
         </div>
       )}
     </>

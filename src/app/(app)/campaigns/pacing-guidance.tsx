@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const LEVEL = {
   good: { icon: ShieldCheck, title: "This pace looks safe", box: "border-success/30 bg-success/8", icon_: "text-success" },
   caution: { icon: TriangleAlert, title: "Worth a second look", box: "border-warning/40 bg-warning/10", icon_: "text-[color-mix(in_oklch,var(--warning),black_35%)] dark:text-warning" },
-  risky: { icon: ShieldAlert, title: "This pace is risky for your Gmail account", box: "border-destructive/30 bg-destructive/8", icon_: "text-destructive" },
+  risky: { icon: ShieldAlert, title: "This is too fast for your email account", box: "border-destructive/30 bg-destructive/8", icon_: "text-destructive" },
 } satisfies Record<PaceLevel, { icon: React.ComponentType<{ className?: string }>; title: string; box: string; icon_: string }>;
 
 /**
@@ -78,7 +78,7 @@ export function PacingGuidance({
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          New to cold email from this address? Start around 20 to 25 a day for the first week and raise it slowly. This is guidance, not a guarantee: replies, bounces and spam reports matter as much as the pace.
+          Never sent this kind of email from this address? Start around 20 to 25 a day for the first week and raise it slowly. This is guidance, not a guarantee: replies, returned emails and spam reports matter as much as the pace.
         </p>
       </div>
     </div>

@@ -14,7 +14,7 @@ export default async function ImportPage() {
       <PageHeader
         back={{ href: "/leads", label: "Leads" }}
         title="Import leads"
-        description="Files are parsed in your browser, validated, and re-checked by the server before anything is saved."
+        description="Upload a spreadsheet, check that the columns look right, then save. Nothing is added until you confirm."
       />
       <ImportWizard />
     </>

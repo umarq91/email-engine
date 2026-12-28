@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { AlertTriangle, CheckCircle2, Copy, Info, Loader2, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Loader2, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmButton } from "@/components/confirm-button";
 import { EmailPreview } from "@/components/email-preview";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { fieldLabel } from "@/lib/email-fields";
 import type { Footer } from "@/lib/body";
 import { formatNumber } from "@/lib/format";
@@ -50,7 +51,7 @@ export function TemplateEditor({
   const [saving, startSave] = useTransition();
   const [lead, setLead] = useState<PreviewLead>(SAMPLE_LEAD);
   const [leadQuery, setLeadQuery] = useState("");
-  const [leadResults, setLeadResults] = useState<PreviewLead[]>([]);
+  const [leadResults, setLeadResults] = useState<PreviewLead[] | null>(null);
   const [footer, setFooter] = useState<Footer | null>(null);
   const [coverage, setCoverage] = useState<{ total: number; vars: { name: string; missing: number }[] } | null>(null);
   const dirty = !template || name !== template.name || subject !== template.subject || body !== template.body;
@@ -60,7 +61,7 @@ export function TemplateEditor({
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => void searchPreviewLeads(leadQuery).then((r) => setLeadResults(r)), 250);
+    const t = setTimeout(() => void searchPreviewLeads(leadQuery).then(setLeadResults, () => setLeadResults([])), 250);
     return () => clearTimeout(t);
   }, [leadQuery]);
 
@@ -120,7 +121,7 @@ export function TemplateEditor({
                 ))}
                 {unknown.map((v) => (
                   <li key={v}>
-                    {fieldLabel(v)} is not a lead field or a custom field in your leads yet — it will be empty unless an import adds it.
+                    {fieldLabel(v)} isn’t saved for any of your leads yet, so it will be blank until you import it.
                   </li>
                 ))}
               </ul>
@@ -159,7 +160,7 @@ export function TemplateEditor({
       <div className="space-y-4 lg:sticky lg:top-6 lg:self-start">
         <Card>
           <CardHeader className="pb-0">
-            <CardTitle className="text-sm">Preview with a lead</CardTitle>
+            <CardTitle className="text-sm">See how it looks for a real person</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="relative">
@@ -173,7 +174,8 @@ export function TemplateEditor({
               >
                 Sample lead
               </button>
-              {leadResults.map((l) => (
+              {!leadResults && [0, 1, 2].map((i) => <Skeleton key={i} className="h-6 w-24 rounded-full" />)}
+              {leadResults?.map((l) => (
                 <button
                   key={l.id}
                   onClick={() => setLead(l)}
@@ -187,7 +189,7 @@ export function TemplateEditor({
               <div className="flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2 text-xs">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
                 <span>
-                  This lead has no value for {rendered.missing.map(fieldLabel).join(", ")}. Its message would be flagged “missing data” and held for review. Click a yellow detail to choose replacement text.
+                  We don’t have this person’s {rendered.missing.map((v) => fieldLabel(v).toLowerCase()).join(", ")}, so their email would be held for you to fix. Click a yellow detail to choose what to say instead.
                 </span>
               </div>
             ) : (
@@ -203,11 +205,11 @@ export function TemplateEditor({
           <Card>
             <CardHeader className="pb-0">
               <CardTitle className="flex items-center gap-1.5 text-sm">
-                Data coverage <Info className="size-3.5 text-muted-foreground" />
+                Do your leads have these details?
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <p className="text-xs text-muted-foreground">Details without replacement text across {formatNumber(coverage.total)} usable leads.</p>
+              <p className="text-xs text-muted-foreground">Checked across the {formatNumber(coverage.total)} leads you can email.</p>
               {coverage.vars.map((v) => (
                 <div key={v.name} className="flex items-center justify-between">
                   <span>{fieldLabel(v.name)}</span>

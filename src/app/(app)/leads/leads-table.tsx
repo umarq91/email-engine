@@ -17,6 +17,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ActionResult } from "@/lib/action-result";
 import { formatDate, formatNumber, pluralize } from "@/lib/format";
+import { fieldLabel } from "@/lib/email-fields";
 import { FLAG_LABELS, type LeadFlag } from "@/lib/leads";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -120,8 +121,8 @@ export function LeadsTable({
           <Button size="sm" variant="outline" onClick={() => setCampaignDialog(true)}>
             <Plus /> Add to campaign
           </Button>
-          <BulkButton label="Exclude" icon={<EyeOff />} run={() => setLeadsExcluded(selection, true)} onDone={done} />
-          <BulkButton label="Include" icon={<Eye />} run={() => setLeadsExcluded(selection, false)} onDone={done} />
+          <BulkButton label="Leave out" icon={<EyeOff />} run={() => setLeadsExcluded(selection, true)} onDone={done} />
+          <BulkButton label="Put back" icon={<Eye />} run={() => setLeadsExcluded(selection, false)} onDone={done} />
           <Button size="sm" variant="outline" asChild>
             <a href={exportHref()}>
               <Download /> Export
@@ -129,19 +130,19 @@ export function LeadsTable({
           </Button>
           <ConfirmButton
             size="sm"
-            title={`Suppress ${pluralize(count, "lead")}?`}
-            description="Their addresses are added to the suppression list. They will never be emailed by any campaign, and unsent messages to them are skipped."
-            confirmLabel="Suppress"
+            title={`Never email ${pluralize(count, "lead")}?`}
+            description="They go on the do-not-email list. No campaign will email them, and any unsent emails to them are skipped."
+            confirmLabel="Do not email"
             action={() => suppressLeads(selection)}
             onDone={done}
           >
-            <Ban /> Suppress
+            <Ban /> Do not email
           </ConfirmButton>
           <ConfirmButton
             size="sm"
             destructive
             title={`Delete ${pluralize(count, "lead")}?`}
-            description="This cannot be undone. Leads that belong to a campaign are kept (exclude them instead)."
+            description="This cannot be undone. Leads that belong to a campaign are kept (use Leave out instead)."
             confirmLabel="Delete"
             action={() => deleteLeads(selection)}
             onDone={done}
@@ -210,9 +211,9 @@ export function LeadsTable({
                 <TableCell className="max-w-48 truncate">{r.jobTitle ?? <span className="text-muted-foreground">—</span>}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">
-                    {r.suppressed && <Pill tone="danger">Suppressed</Pill>}
-                    {r.excluded && <Pill tone="neutral">Excluded</Pill>}
-                    {!r.emailValid && <Pill tone="danger">Invalid email</Pill>}
+                    {r.suppressed && <Pill tone="danger">Do not email</Pill>}
+                    {r.excluded && <Pill tone="neutral">Left out</Pill>}
+                    {!r.emailValid && <Pill tone="danger">Wrong address</Pill>}
                     {r.flags
                       .filter((f) => f !== "invalid_email")
                       .map((f) => (
@@ -300,7 +301,7 @@ function EditLeadSheet({ lead, onClose, onSaved }: { lead: LeadRow | null; onClo
             <SheetHeader>
               <SheetTitle className="truncate">{lead.email}</SheetTitle>
               <SheetDescription>
-                Fixing data here improves messages generated afterwards. Already generated messages can be regenerated from the campaign.
+                New emails will use these details. If a campaign already prepared an email for this person, choose Refresh emails there.
               </SheetDescription>
             </SheetHeader>
             <div className="flex-1 space-y-3 px-4">
@@ -312,10 +313,10 @@ function EditLeadSheet({ lead, onClose, onSaved }: { lead: LeadRow | null; onClo
               ))}
               {Object.keys(lead.customFields).length > 0 && (
                 <div className="space-y-3 border-t pt-3">
-                  <p className="text-xs font-medium text-muted-foreground">Custom fields</p>
+                  <p className="text-xs font-medium text-muted-foreground">Other details</p>
                   {Object.entries(lead.customFields).map(([k, v]) => (
                     <div key={k} className="space-y-1.5">
-                      <Label htmlFor={`custom:${k}`} className="font-mono text-xs">{`{{${k}}}`}</Label>
+                      <Label htmlFor={`custom:${k}`} className="text-xs">{fieldLabel(k)}</Label>
                       <Input id={`custom:${k}`} name={`custom:${k}`} defaultValue={v} />
                     </div>
                   ))}
@@ -368,7 +369,7 @@ function AddToCampaignDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add {pluralize(count, "lead")} to a campaign</DialogTitle>
-          <DialogDescription>Choose a campaign that hasn’t started sending. Duplicates, invalid addresses and excluded leads are skipped.</DialogDescription>
+          <DialogDescription>Choose a campaign that hasn’t started sending. Duplicates, wrong addresses and people you left out are skipped.</DialogDescription>
         </DialogHeader>
         {failed ? <p role="alert">Couldn’t load campaigns. Close and reopen to retry.</p> : campaigns === null ? (
           <div role="status" aria-busy="true" className="space-y-3 py-2">
@@ -391,7 +392,7 @@ function AddToCampaignDialog({
           </Select>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No editable campaigns yet.
+            You have no draft campaigns yet. Create one below.
           </p>
         )}
         <DialogFooter>

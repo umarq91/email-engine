@@ -40,7 +40,7 @@ export type CampaignFormValues = {
 };
 
 type Option = { id: string; label: string; hint?: string };
-type AccountOption = { id: string; email: string; displayName: string; provider: "gmail" | "test"; status: string; dailyLimit: number };
+type AccountOption = { id: string; email: string; displayName: string; provider: "gmail" | "smtp" | "test"; status: string; dailyLimit: number };
 
 function TimezonePicker({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -75,6 +75,17 @@ function TimezonePicker({ value, onChange }: { value: string; onChange: (tz: str
         </Command>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** People think in minutes; the campaign stores seconds. Keeps what was typed ("1.") until the value changes elsewhere. */
+function MinutesInput({ id, seconds, onChange }: { id: string; seconds: number; onChange: (seconds: number) => void }) {
+  const toSeconds = (text: string) => Math.round(Number(text) * 60);
+  const [text, setText] = useState(String(+(seconds / 60).toFixed(2)));
+  const shown = toSeconds(text) === seconds ? text : String(+(seconds / 60).toFixed(2));
+  return (
+    <Input id={id} type="number" inputMode="decimal" min={0} max={1440} step="any" value={shown} required
+      onChange={(e) => { setText(e.target.value); onChange(toSeconds(e.target.value)); }} />
   );
 }
 
@@ -127,13 +138,13 @@ function DeliveryPreview({ values, mode, delay }: { values: CampaignFormValues; 
   });
   return (
     <div role="status" className="space-y-1 rounded-xl border bg-brand/5 p-4 text-sm">
-      <p className="text-xs font-medium text-muted-foreground">Earliest send if the campaign is active</p>
+      <p className="text-xs font-medium text-muted-foreground">First email could go out</p>
       <p className="text-lg font-semibold">{!next ? "No available time" : next <= now ? "Now" : formatted} · {timezone}</p>
       {scheduled && !delayed && <p>The chosen time has passed. Your regular hours apply.</p>}
       <p>{outsideHours
         ? delayed ? "Your chosen time falls outside sending hours. Emails wait until the next opening." : "Sending hours are closed. Emails wait until the next opening."
         : delayed ? "Your chosen time falls within sending hours." : "Sending hours are open."}</p>
-      <p className="text-xs text-muted-foreground">Only approved emails can go out. Sender availability and daily limits may delay delivery.</p>
+      <p className="text-xs text-muted-foreground">Only approved emails can go out. Daily limits may make some wait longer.</p>
     </div>
   );
 }
@@ -182,7 +193,7 @@ export function CampaignForm({
   const selectedAccounts = accounts.filter((a) => v.sendingAccountIds.includes(a.id));
   const sendable = leads.filter((l) => l.status === "ready" || l.status === "missing_data").length;
 
-  const steps = ["Audience", "Message", "Delivery"];
+  const steps = ["People", "Email", "Sending"];
   const [saved, setSaved] = useState<Option[]>([]);
   const choices = [...saved.filter((item) => !templates.some((t) => t.id === item.id)), ...templates];
   const template = choices.find((t) => t.id === v.templateId);
@@ -192,7 +203,7 @@ export function CampaignForm({
   if (!v.name.trim() || v.name.trim().length > 120)
     missing.push({ step: 0, id: "name", message: v.name.trim() ? "Shorten the name to 120 characters" : "Enter a campaign name" });
   if (creating && !sendable)
-    missing.push({ step: 0, id: "choose-leads", message: leads.length ? "Add a valid lead who isn’t excluded or suppressed" : "Add at least one lead", reviewOnly: true });
+    missing.push({ step: 0, id: "choose-leads", message: leads.length ? "Add at least one person who can be emailed" : "Add at least one lead", reviewOnly: true });
   if (v.description.trim().length > 2000)
     missing.push({ step: 1, id: "description", message: "Shorten the description to 2,000 characters" });
   if (creating && !template)
@@ -210,7 +221,7 @@ export function CampaignForm({
   if (!Number.isInteger(v.dailyLimit) || v.dailyLimit < 1 || v.dailyLimit > 2000)
     missing.push({ step: 2, id: "dailyLimit", message: "Set a daily limit from 1 to 2,000" });
   if (!Number.isInteger(v.intervalSeconds) || v.intervalSeconds < 10 || v.intervalSeconds > 86400)
-    missing.push({ step: 2, id: "intervalSeconds", message: "Allow 10 to 86,400 seconds between emails" });
+    missing.push({ step: 2, id: "intervalSeconds", message: "Leave between 10 seconds and 24 hours between emails" });
 
   function fix(issue: Issue) {
     if (creating) setStep(issue.step);
@@ -274,9 +285,9 @@ export function CampaignForm({
       {mode === "create" && (
         <Card className={step !== 0 ? "hidden" : ""}>
           <CardHeader>
-            <CardTitle className="text-lg">Choose your audience</CardTitle>
+            <CardTitle className="text-lg">Who do you want to email?</CardTitle>
             <CardDescription>
-              Pick existing leads or import a file. Invalid, excluded and suppressed addresses are skipped.
+              Pick from your leads or upload a file. Anyone who can’t or shouldn’t be emailed is skipped for you.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -292,8 +303,8 @@ export function CampaignForm({
 
       <Card className={creating && step !== 1 ? "hidden" : ""}>
         <CardHeader>
-          <CardTitle className="text-lg">{creating ? "Choose your email" : "Basics"}</CardTitle>
-          {creating && <CardDescription>Each lead gets a personalised copy. You can review each message before sending.</CardDescription>}
+          <CardTitle className="text-lg">{creating ? "What do you want to say?" : "Basics"}</CardTitle>
+          {creating && <CardDescription>Each lead gets a personalised copy. You check each one before it is sent.</CardDescription>}
         </CardHeader>
         <CardContent className="space-y-4">
           {!creating && (
@@ -335,7 +346,7 @@ export function CampaignForm({
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">Who sends the emails?</CardTitle>
-          <CardDescription>Choose one or more accounts. We split emails across them and respect each account’s daily limit.</CardDescription>
+          <CardDescription>Choose one or more accounts. With more than one, we share the emails between them.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           {accounts.length ? (
@@ -351,7 +362,7 @@ export function CampaignForm({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{a.email}</span>
                     <span className="text-xs text-muted-foreground">
-                      up to {formatNumber(a.dailyLimit)} / 24 h{KIND_LABEL[kind] ? ` · ${KIND_LABEL[kind]}` : ""}
+                      up to {formatNumber(a.dailyLimit)} a day{KIND_LABEL[kind] ? ` · ${KIND_LABEL[kind]}` : ""}
                     </span>
                   </span>
                   {a.provider === "test" && <TestModeBadge />}
@@ -360,15 +371,15 @@ export function CampaignForm({
               );
             })
           ) : (
-            <p className="text-sm text-muted-foreground">No sending accounts yet. You can add one later on the Sending Accounts page.</p>
+            <p className="text-sm text-muted-foreground">No sending accounts yet. You can finish this campaign now and connect one later under Email accounts.</p>
           )}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Delivery schedule</CardTitle>
-          <CardDescription>Approval alone doesn’t start sending. Once you start the campaign, emails go out only during the hours below.</CardDescription>
+          <CardTitle className="text-lg">When should they go out?</CardTitle>
+          <CardDescription>Emails go out only during the days and hours you choose, once you press start.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {(!creating || step === 2) && <DeliveryClock timezone={v.timezone} delay={startMode === "delay" ? delay : undefined} />}
@@ -465,8 +476,8 @@ export function CampaignForm({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Sending pace</CardTitle>
-          <CardDescription>Choose a preset or adjust the daily limit and time between emails below.</CardDescription>
+          <CardTitle className="text-lg">How fast should we send?</CardTitle>
+          <CardDescription>Slower is safer. If you’re not sure, keep the recommended option.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <PacingGuidance
@@ -483,12 +494,12 @@ export function CampaignForm({
           />
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="dailyLimit">Max per day (campaign)</Label>
+              <Label htmlFor="dailyLimit">Most emails per day</Label>
               <Input id="dailyLimit" type="number" min={1} max={2000} value={v.dailyLimit} onChange={(e) => set("dailyLimit", Number(e.target.value))} required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="intervalSeconds">Seconds between emails</Label>
-              <Input id="intervalSeconds" type="number" min={10} max={86400} value={v.intervalSeconds} onChange={(e) => set("intervalSeconds", Number(e.target.value))} required />
+              <Label htmlFor="intervalSeconds">Minutes between emails</Label>
+              <MinutesInput id="intervalSeconds" seconds={v.intervalSeconds} onChange={(n) => set("intervalSeconds", n)} />
             </div>
           </div>
 
@@ -509,13 +520,13 @@ export function CampaignForm({
           <p className="break-words text-xl font-semibold">{v.name.trim() || "Untitled campaign"}</p>
           <button type="button" onClick={() => navigate(0)} className="block w-full rounded-xl bg-brand/10 p-4 text-left">
             <strong className="block text-3xl tabular">{formatNumber(sendable)}</strong>
-            <span className="text-sm">eligible of {formatNumber(leads.length)} selected</span>
+            <span className="text-sm">{sendable === 1 ? "person" : "people"} will get this email{leads.length > sendable ? ` · ${formatNumber(leads.length - sendable)} skipped` : ""}</span>
           </button>
           <div className="space-y-2">
             <div id="review-readiness" aria-live="polite">
               {missing.length ? (
                 <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
-                  <p className="font-semibold">Before you can review</p>
+                  <p className="font-semibold">Still to do</p>
                   <ul className="mt-1 divide-y divide-warning/20">
                     {missing.map((issue) => (
                       <li key={issue.id}>
@@ -533,7 +544,7 @@ export function CampaignForm({
             {serverError && <p role="alert" className="text-sm text-destructive">{serverError}</p>}
             <Button className="w-full" type="submit" aria-describedby="review-readiness" disabled={pending}>
               {pending && which === "generate" && <Loader2 className="animate-spin" />}
-              {pending && which === "generate" ? "Preparing messages…" : missing.length ? "Fix next issue" : "Create and review messages"}
+              {pending && which === "generate" ? "Preparing your emails…" : missing.length ? "Go to the next thing to do" : "Prepare emails to review"}
             </Button>
             <Button className="w-full" type="button" variant="outline" disabled={pending} onClick={() => go(false)}>
               {pending && which === "create" && <Loader2 className="animate-spin" />}
@@ -546,7 +557,7 @@ export function CampaignForm({
           <div className="divide-y text-sm">
             {[
               ["Template", template?.label || "Choose template", 1],
-              ["Senders", selectedAccounts.length || "Choose accounts", 2],
+              ["Send from", selectedAccounts.length || "Choose accounts", 2],
               ["Daily limit", formatNumber(v.dailyLimit), 2],
               ["Start", startMode === "delay" ? delay ? "In " + amount + " " + (Number(amount) === 1 ? unit.slice(0, -1) : unit) : "Choose delay" : startMode === "later" ? v.scheduledAt.replace("T", " ") || "Choose date" : "Next available", 2],
               ["Days", v.sendDays.length === 7 ? "Every day" : v.sendDays.join() === "1,2,3,4,5" ? "Weekdays" : v.sendDays.map((d) => WEEKDAY_LABELS[d - 1]).join(", ") || "Choose days", 2],

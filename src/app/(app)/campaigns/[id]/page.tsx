@@ -2,14 +2,15 @@ import { CampaignClock } from "./campaign-clock";
 import { campaignTiming } from "@/lib/campaign-timing";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { AlertTriangle, CheckCircle2, ChevronRight, Circle, ClipboardCheck, MoreHorizontal, Pause, Play, Settings2, Sparkles, Trash2, XCircle } from "lucide-react";
 import { z } from "zod";
 import { ConfirmButton } from "@/components/confirm-button";
 import { PageHeader } from "@/components/page-header";
 import { SendsChart } from "@/components/sends-chart";
 import { SendProgress, Stat } from "@/components/stat";
-import { CampaignStatusBadge, MessageStatusBadge, Pill, TestModeBadge } from "@/components/status-badge";
+import { AccountStatusBadge, CampaignStatusBadge, MessageStatusBadge, Pill, TestModeBadge } from "@/components/status-badge";
+import { TechNote } from "@/components/tech-note";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { requireUser } from "@/server/auth/session";
 import { getCampaignDetail, sendsPerDay } from "@/server/campaigns";
 import { db } from "@/server/db";
-import { generatedMessages, sendingLogs } from "@/server/db/schema";
+import { campaignLeads, generatedMessages, leads, sendingLogs } from "@/server/db/schema";
 import { EDITABLE_CAMPAIGN_STATUSES } from "@/server/sending/state";
 import { getDeliverabilityIssues } from "@/server/deliverability";
 import { getSettings } from "@/server/settings";
@@ -42,13 +43,16 @@ export const instant = false;
 
 export const metadata = { title: "Campaign" };
 
+/** The people card lists at most this many leads; the review page has the full, searchable list. */
+const PEOPLE_LIMIT = 500;
+
 const OUTCOME_LABEL: Record<string, string> = {
   sent: "Sent",
   simulated: "Simulated",
   retrying: "Will retry",
   failed: "Failed",
   skipped: "Skipped",
-  requeued: "Returned to queue",
+  requeued: "Moved back to waiting",
 };
 
 export default async function CampaignPage({ params }: PageProps<"/campaigns/[id]">) {
@@ -77,8 +81,25 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
       count: sql<number>`count(*)::int`,
     }).from(generatedMessages).where(and(eq(generatedMessages.campaignId, id), inArray(generatedMessages.status, ["failed", "skipped"])))
       .groupBy(generatedMessages.status, sql`coalesce(last_error_code, status_reason)`).orderBy(sql`count(*) desc`) : [],
-    getDeliverabilityIssues(),
+    getDeliverabilityIssues(id),
   ]);
+  const people = await db
+    .select({
+      leadId: leads.id,
+      email: leads.email,
+      firstName: leads.firstName,
+      lastName: leads.lastName,
+      company: leads.company,
+      status: generatedMessages.status,
+      isTest: generatedMessages.isTest,
+      subject: generatedMessages.subject,
+    })
+    .from(campaignLeads)
+    .innerJoin(leads, eq(leads.id, campaignLeads.leadId))
+    .leftJoin(generatedMessages, and(eq(generatedMessages.campaignId, id), eq(generatedMessages.leadId, campaignLeads.leadId)))
+    .where(eq(campaignLeads.campaignId, id))
+    .orderBy(asc(leads.email))
+    .limit(PEOPLE_LIMIT);
 
   const delivered = s.sent + s.simulated;
   const inFlight = s.queued + s.sending;
@@ -103,12 +124,12 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
   // Things that would make "Start sending" fail or leave approved emails waiting. Shown before the click.
   const preflight: { text: string; href?: string; cta?: string }[] = [];
   if (["ready_for_review", "approved", "paused"].includes(c.status)) {
-    if (!worker.online) preflight.push({ text: "The sending service is offline. Ask the person running Email Engine to restart it." });
+    if (!worker.online) preflight.push({ text: "Email sending is switched off. Ask the person who looks after Email Engine to turn it on." });
     if (!onlyTest && (!settings.companyName.trim() || !settings.postalAddress.trim()))
-      preflight.push({ text: "Company name and postal address are missing. Every email footer needs them and Gmail campaigns will not start without them.", href: "/settings", cta: "Open settings" });
+      preflight.push({ text: "Company name and postal address are missing. Every email must show them, so this campaign can’t start yet.", href: "/settings", cta: "Open settings" });
     if (usableAccounts.length && usableAccounts.every((a) => a.status !== "active"))
-      preflight.push({ text: "Every sending account on this campaign needs attention (reconnect or reactivate).", href: "/accounts", cta: "Open accounts" });
-    if (!usableAccounts.length && c.generatedAt) preflight.push({ text: "No sending account is selected for this campaign.", href: `/campaigns/${id}/settings`, cta: "Pick an account" });
+      preflight.push({ text: "The email accounts on this campaign need reconnecting.", href: "/accounts", cta: "Open accounts" });
+    if (!usableAccounts.length && c.generatedAt) preflight.push({ text: "Choose which email account this campaign sends from.", href: `/campaigns/${id}/settings`, cta: "Pick an account" });
   }
   const lastSend = logs.find((log) => log.outcome === "sent" || log.outcome === "simulated");
   const today = chart.at(-1);
@@ -125,31 +146,31 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
     : terminal ? s.failed ? "Finished with failed messages" : "Campaign finished"
     : c.status === "draft" ? "Draft · sending hasn’t started"
     : c.status === "paused" ? "Paused · waiting for you to resume"
-    : !remaining && s.pending ? "Waiting for message approval"
+    : !remaining && s.pending ? "Your emails are ready to review"
     : !live ? "Waiting for you to start"
-    : !worker.online ? "Sending service offline"
-    : retrying ? "Waiting to retry a message"
-    : inFlight ? s.sending ? "Sending now" : "Messages are queued"
-    : !remaining ? "No approved messages left"
-    : !timing.next ? "Waiting for a sender"
+    : !worker.online ? "Email sending is switched off"
+    : retrying ? "Trying an email again"
+    : inFlight ? s.sending ? "Sending now" : "Emails are about to go out"
+    : !remaining ? "No approved emails left"
+    : !timing.next ? "Waiting for an email account"
     : timing.next > now ? "Waiting for the next send time" : "Ready for the next send";
-  const explanation = c.status === "cancelled" ? "No more emails will be queued."
-    : terminal ? (s.failed ? "Sending has ended. Review failed messages below before deciding whether to retry." : onlyTest ? "Test run complete. No emails were sent to recipients." : "No more emails are scheduled. Sent means the provider accepted the email, not that it reached the inbox.") : c.status === "draft"
-    ? !leadCount ? "Add leads to this campaign from Leads." : !c.templateId ? "Choose a template in campaign settings." : "Generate messages, then review and approve them."
-    : c.status === "paused" ? "Resume to continue with approved messages. An email already being sent may still finish."
-    : !remaining && s.pending ? "Review and approve a message to continue. Unapproved emails stay here."
-    : !live ? "Approval alone does not start delivery. Use the start or schedule button above."
-    : !worker.online ? "The service that sends emails hasn’t checked in. New sends must wait until it reconnects."
-    : retrying ? "The last attempt hit a temporary error. The service will try again automatically. Check recent activity for details."
-    : inFlight ? "The sending service has picked up " + pluralize(inFlight, "message") + ". The result will appear in recent activity."
-    : !remaining ? "Check the results below. Failed messages need a manual review."
-    : timing.reasons.join(" ") || "The next approved message can be queued when the sending service checks again.";
+  const explanation = c.status === "cancelled" ? "No more emails will be sent."
+    : terminal ? (s.failed ? "Sending has ended. Review failed messages below before deciding whether to retry." : onlyTest ? "Test run complete. No emails were sent to recipients." : "No more emails are scheduled. “Sent” means your email provider accepted it, not that it reached the inbox.") : c.status === "draft"
+    ? !leadCount ? "Add leads to this campaign from Leads." : !c.templateId ? "Choose a template in campaign settings." : "Prepare the emails, then read and approve them."
+    : c.status === "paused" ? "Press Resume to carry on. An email already on its way may still be sent."
+    : !remaining && s.pending ? "Read and approve at least one email to continue. Emails you don’t approve are never sent."
+    : !live ? "Your emails are approved but won’t go out until you press the start button above."
+    : !worker.online ? "Your emails are safe and will go out once it is back on."
+    : retrying ? "The last try hit a temporary problem. We’ll try again on our own."
+    : inFlight ? pluralize(inFlight, "email") + " on the way. You’ll see the result under Recent emails."
+    : !remaining ? "Check the results below. Look at any failed emails yourself."
+    : timing.reasons.join(" ") || "The next approved email goes out shortly.";
   const reasons: Record<string, string> = {
-    outcome_unknown: "Delivery is uncertain. Check the sender’s Sent folder before retrying to avoid sending twice.",
-    too_many_attempts: "Automatic retries stopped. Check the sender and review the error before retrying.",
+    outcome_unknown: "We’re not sure this one was sent. Check your Sent folder before trying again, so nobody gets it twice.",
+    too_many_attempts: "We tried several times. Check the email account, then try again.",
     build_failed: "The email couldn’t be prepared. Check the message and sender details.",
-    suppressed: "The recipient is on the do-not-email list.",
-    excluded: "The lead was excluded from sending.",
+    suppressed: "This person is on the do-not-email list.",
+    excluded: "You left this person out.",
     invalid_email: "The email address is invalid.",
     campaign_cancelled: "The campaign was cancelled before sending.",
     not_approved: "The message wasn’t approved.",
@@ -159,26 +180,26 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
   const steps = [
     { done: leadCount > 0, label: "Add leads", detail: leadCount ? pluralize(leadCount, "lead") : "No leads yet", href: "/leads" },
     { done: !!c.templateId, label: "Choose a template", detail: templateName ?? "Not chosen", href: `/campaigns/${id}/settings` },
-    { done: !!c.generatedAt, label: "Generate personalised messages", detail: c.generatedAt ? `${pluralize(s.total, "message")} · ${formatRelative(c.generatedAt)}` : "Not generated" },
+    { done: !!c.generatedAt, label: "Prepare personalised emails", detail: c.generatedAt ? `${pluralize(s.total, "email")} · ${formatRelative(c.generatedAt)}` : "Not prepared yet" },
     {
       done: s.approved + delivered + inFlight > 0 && s.pending === 0,
       label: "Review and approve",
-      detail: s.total ? `${formatNumber(s.approved + delivered + inFlight)} approved · ${formatNumber(s.pending)} pending · ${formatNumber(s.rejected)} rejected` : "—",
+      detail: s.total ? `${formatNumber(s.approved + delivered + inFlight)} approved · ${formatNumber(s.pending)} to review · ${formatNumber(s.rejected)} rejected` : "—",
       href: s.total ? `/campaigns/${id}/review` : undefined,
     },
-    { done: usableAccounts.some((a) => a.status === "active"), label: "Pick a sending account", detail: accounts.length ? accounts.map((a) => a.email).join(", ") : "None", href: `/campaigns/${id}/settings` },
+    { done: usableAccounts.some((a) => a.status === "active"), label: "Choose an email account", detail: accounts.length ? accounts.map((a) => a.email).join(", ") : "None", href: `/campaigns/${id}/settings` },
   ];
 
   const startDescription = (
     <>
       <p>
-        {pluralize(s.approved + s.queued, "approved message")} will be sent from {accounts.map((a) => a.email).join(", ")}, one at a time, at most{" "}
+        {pluralize(s.approved + s.queued, "approved email")} will be sent from {accounts.map((a) => a.email).join(", ")}, one at a time, at most{" "}
         {formatNumber(perDay)} per day, between {minuteToHHMM(c.windowStartMinute)} and {minuteToHHMM(c.windowEndMinute)} ({c.timezone}).
       </p>
-      {canEstimate && timing.next && <p>Earliest estimated send after starting · {formatDateTime(timing.next, c.timezone)} ({c.timezone}).</p>}
-      {s.pending > 0 && <p>{pluralize(s.pending, "message")} still pending review will not be sent unless you approve them.</p>}
+      {canEstimate && timing.next && <p>First email could go out · {formatDateTime(timing.next, c.timezone)} ({c.timezone}).</p>}
+      {s.pending > 0 && <p>{pluralize(s.pending, "email")} you haven’t reviewed won’t be sent unless you approve them.</p>}
       {onlyTest ? (
-        <p className="font-medium text-foreground">Test mode: emails are written to the local outbox. Nothing is delivered.</p>
+        <p className="font-medium text-foreground">Practice run: nothing is delivered to anyone.</p>
       ) : (
         <p className="font-medium text-foreground">These are real emails to real people.</p>
       )}
@@ -201,23 +222,23 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
             {s.total > 0 && (
               <Button variant="outline" asChild>
                 <Link href={`/campaigns/${id}/review`}>
-                  <ClipboardCheck /> Review messages
+                  <ClipboardCheck /> Review emails
                 </Link>
               </Button>
             )}
             {editable && c.templateId && leadCount > 0 && (
               <ConfirmButton
                 variant={c.generatedAt ? "outline" : "default"}
-                title={c.generatedAt ? "Regenerate messages?" : "Generate messages?"}
+                title={c.generatedAt ? "Refresh the emails?" : "Prepare the emails?"}
                 description={
                   c.generatedAt
-                    ? "Messages still pending and not edited by hand are re-rendered from the current template and lead data. Approved, rejected and edited messages are kept as they are."
-                    : `One personalised message is rendered for each of the ${formatNumber(leadCount)} leads. Nothing is sent.`
+                    ? "Emails you haven’t reviewed or edited are rewritten using your latest template and lead details. Ones you approved, rejected or edited stay as they are."
+                    : `We’ll write a personal copy for each of your ${pluralize(leadCount, "lead")}. Nothing is sent.`
                 }
-                confirmLabel={c.generatedAt ? "Regenerate" : "Generate"}
+                confirmLabel={c.generatedAt ? "Refresh" : "Prepare"}
                 action={generateAction.bind(null, id)}
               >
-                <Sparkles /> {c.generatedAt ? "Regenerate" : "Generate messages"}
+                <Sparkles /> {c.generatedAt ? "Refresh emails" : "Prepare emails"}
               </ConfirmButton>
             )}
             {c.status === "ready_for_review" && (
@@ -225,17 +246,17 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
                 <ConfirmButton
                   variant="outline"
                   disabled={!s.approved}
-                  title="Mark the campaign as approved?"
-                  description={`${pluralize(s.approved, "message")} approved. Only approved messages can ever be sent; you can still approve more later. Nothing starts sending until you press Start.`}
+                  title="Approve now and start later?"
+                  description={`${pluralize(s.approved, "email")} approved so far, and you can approve more later. Nothing is sent until you press Start sending.`}
                   confirmLabel="Approve campaign"
                   action={markApprovedAction.bind(null, id)}
                 >
-                  <CheckCircle2 /> Approve only
+                  <CheckCircle2 /> Approve, start later
                 </ConfirmButton>
                 <ConfirmButton
                   variant="default"
                   disabled={!s.approved || !usableAccounts.length}
-                  title={c.scheduledAt && c.scheduledAt > now ? "Approve and schedule?" : onlyTest ? "Approve and start in test mode?" : "Approve and start sending?"}
+                  title={c.scheduledAt && c.scheduledAt > now ? "Approve and schedule?" : onlyTest ? "Approve and start a practice run?" : "Approve and start sending?"}
                   description={startDescription}
                   confirmLabel={c.scheduledAt && c.scheduledAt > now ? "Approve and schedule" : "Approve and start"}
                   action={approveAndStartAction.bind(null, id)}
@@ -248,7 +269,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
               <ConfirmButton
                 variant="default"
                 disabled={!usableAccounts.length || !s.approved}
-                title={onlyTest ? "Start sending in test mode?" : "Start sending?"}
+                title={onlyTest ? "Start a practice run?" : "Start sending?"}
                 description={startDescription}
                 confirmLabel={c.scheduledAt && c.scheduledAt > now ? "Schedule" : "Start sending"}
                 action={startAction.bind(null, id)}
@@ -259,7 +280,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
             {live && (
               <ConfirmButton
                 title="Pause sending?"
-                description="Queued messages go back to approved. An email already being handed to Gmail will finish."
+                description="Emails that haven’t gone out stay approved and wait for you. One already on its way will still be sent."
                 confirmLabel="Pause"
                 action={pauseAction.bind(null, id)}
               >
@@ -300,22 +321,22 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
             {!live && canEstimate && timing.reasons.length > 0 && <p className="text-sm text-muted-foreground">{timing.reasons.join(" ")}</p>}
             <p className="text-sm font-medium">{s.sent} sent {s.simulated > 0 && `· ${s.simulated} simulated `}· {remaining} waiting · {s.failed} failed · {s.skipped} skipped</p>
             <div className="flex flex-wrap gap-3 text-sm font-medium text-brand">
-              {!!s.pending && <Link href={`/campaigns/${id}/review?filter=pending`}>Review {s.pending} pending</Link>}
-              {!!s.missingData && <Link href={`/campaigns/${id}/review?filter=missing`}>Check {s.missingData} missing details</Link>}
+              {!!s.pending && <Link href={`/campaigns/${id}/review?filter=pending`}>Review {pluralize(s.pending, "email")}</Link>}
+              {!!s.missingData && <Link href={`/campaigns/${id}/review?filter=missing`}>Fix {pluralize(s.missingData, "email")} with missing details</Link>}
               {c.status === "draft" && !leadCount && <Link href="/leads">Choose leads</Link>}
-              {!terminal && <Link href={`/campaigns/${id}/settings`}>Edit delivery settings</Link>}
+              {!terminal && <Link href={`/campaigns/${id}/settings`}>Change schedule or accounts</Link>}
             </div>
           </div>
           <div className="space-y-1 rounded-xl bg-muted/60 p-4">
-            <p className="text-xs font-semibold text-muted-foreground">{canEstimate ? live ? "Earliest estimated next send" : "Earliest send if activated now" : "Campaign activity"}</p>
-            {!canEstimate && <p className="text-sm">{c.completedAt ? "Finished " + formatDateTime(c.completedAt, c.timezone) + " · " + c.timezone : c.startedAt ? "Activated " + formatDateTime(c.startedAt, c.timezone) + " · " + c.timezone : "No active delivery yet"}</p>}
+            <p className="text-xs font-semibold text-muted-foreground">{canEstimate ? live ? "Next email expected" : "First email if you start now" : "Campaign activity"}</p>
+            {!canEstimate && <p className="text-sm">{c.completedAt ? "Finished " + formatDateTime(c.completedAt, c.timezone) + " · " + c.timezone : c.startedAt ? "Started " + formatDateTime(c.startedAt, c.timezone) + " · " + c.timezone : "Not started yet"}</p>}
             <CampaignClock lastSend={lastSend ? +lastSend.createdAt : null} simulated={!!lastSend?.isTest} target={canEstimate && timing.next ? +timing.next : null} checked={+now} live={live} timezone={c.timezone} />
-            {live && <p className="text-xs text-muted-foreground">Updates every 30 seconds. Timing can change with sender availability.</p>}
+            {live && <p className="text-xs text-muted-foreground">Updates every 30 seconds. Times are estimates.</p>}
           </div>
         </section>
         {issues.length > 0 && (
           <div className="space-y-2 rounded-2xl border border-warning/40 bg-warning/5 p-4 text-sm">
-            <h2 className="font-semibold">Messages that didn’t go out as planned</h2>
+            <h2 className="font-semibold">Emails that didn’t go out as planned</h2>
             {issues.map((item) => (
               <Link key={item.status + item.reason} className="flex items-center justify-between gap-3 rounded-lg py-1 hover:underline" href={`/campaigns/${id}/review?filter=${item.status}`}>
                 <span><strong>{item.count} {item.status}</strong> · {reasons[item.reason ?? ""] ?? (item.status === "failed" ? "Open the message to check the error before retrying." : "Open the message to see why it was skipped.")}</span>
@@ -328,7 +349,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
           <div className="flex items-center gap-3 rounded-2xl border bg-secondary px-4 py-3 text-sm">
             <TestModeBadge />
             <span className="text-muted-foreground">
-              {onlyTest ? "This campaign only uses local test accounts." : "Some accounts on this campaign are local test accounts."} Their messages are written to the outbox folder and shown as
+              {onlyTest ? "This is a practice campaign." : "Some accounts here are for practice."} Their emails are marked
               “Simulated”. Nothing sent through them reaches anyone.
             </span>
           </div>
@@ -359,7 +380,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
         {!onlyTest && trust.length > 0 && ["draft", "ready_for_review", "approved", "scheduled", "sending", "paused"].includes(c.status) && (
           <Alert className="border-warning/40 bg-warning/10">
             <AlertTriangle />
-            <AlertTitle>Real emails from this workspace are likely to land in spam</AlertTitle>
+            <AlertTitle>Your emails are likely to land in spam</AlertTitle>
             <AlertDescription>
               <ul className="mt-1 list-disc space-y-1 pl-4">
                 {trust.map((t) => (
@@ -379,20 +400,21 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
         {live && !worker.online && (
           <Alert variant="destructive">
             <AlertTriangle />
-            <AlertTitle>How to restore sending</AlertTitle>
+            <AlertTitle>Email sending is switched off</AlertTitle>
             <AlertDescription>
-              Ask the person running Email Engine to restart the sending service (<code className="font-mono">pnpm worker</code>).
+              Ask the person who looks after Email Engine to turn it back on. Nothing is lost.
+              <TechNote>Run <code>pnpm worker</code> on the server.</TechNote>
             </AlertDescription>
           </Alert>
         )}
         {live && worker.online && !timing.next && usableAccounts.every((a) => a.status !== "active") && (
           <Alert variant="destructive">
             <AlertTriangle />
-            <AlertTitle>No sending account is available</AlertTitle>
+            <AlertTitle>No email account can send right now</AlertTitle>
             <AlertDescription>
-              Select or reconnect an active sender.{" "}
+              Choose another account or reconnect this one.{" "}
               <Link className="underline" href="/accounts">
-                Open sending accounts
+                Open email accounts
               </Link>
             </AlertDescription>
           </Alert>
@@ -400,8 +422,8 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
         {templateChanged && editable && (
           <Alert>
             <AlertTriangle />
-            <AlertTitle>The template changed after messages were generated</AlertTitle>
-            <AlertDescription>Regenerate to apply the new text to messages that are still pending.</AlertDescription>
+            <AlertTitle>You changed the template after preparing these emails</AlertTitle>
+            <AlertDescription>Choose Refresh emails to use the new text in emails you haven’t reviewed.</AlertDescription>
           </Alert>
         )}
 
@@ -440,7 +462,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
 
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
           <Stat label="Leads" value={leadCount} />
-          <Stat label="Pending review" href={`/campaigns/${id}/review?filter=pending`} value={s.pending} hint={s.missingData ? `${s.missingData} missing data` : undefined} />
+          <Stat label="To review" href={`/campaigns/${id}/review?filter=pending`} value={s.pending} hint={s.missingData ? `${s.missingData} missing details` : undefined} />
           <Stat label="Approved, waiting" hint={inFlight ? `${inFlight} in progress` : undefined} value={s.approved + inFlight} />
           <Stat label={onlyTest ? "Simulated" : "Sent"} value={onlyTest ? s.simulated : s.sent} hint={!onlyTest && s.simulated ? `+${s.simulated} simulated` : undefined} tone="brand" />
           <Stat label="Failed" href={`/campaigns/${id}/review?filter=failed`} value={s.failed} tone={s.failed ? "danger" : undefined} />
@@ -500,7 +522,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted-foreground">Used today</dt>
-                  <dd>{(today?.sent ?? 0) + (today?.simulated ?? 0) + inFlight} of {c.dailyLimit} slots</dd>
+                  <dd>{(today?.sent ?? 0) + (today?.simulated ?? 0) + inFlight} of {c.dailyLimit} emails</dd>
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted-foreground">Days</dt>
@@ -509,28 +531,28 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
                 <div className="flex justify-between gap-4">
                   <dt className="text-muted-foreground">Pace</dt>
                   <dd className="text-right">
-                    ≤ {formatNumber(c.dailyLimit)}/day
-                    <div className="text-xs text-muted-foreground">About {formatDuration(c.intervalSeconds)} apart per sender</div>
+                    Up to {formatNumber(c.dailyLimit)} a day
+                    <div className="text-xs text-muted-foreground">About {formatDuration(c.intervalSeconds)} apart</div>
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted-foreground">Earliest requested start</dt>
+                  <dt className="text-muted-foreground">Start date</dt>
                   <dd>{c.scheduledAt ? formatDateTime(c.scheduledAt, c.timezone) : "Next available time"}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted-foreground">Sending hours now</dt>
+                  <dt className="text-muted-foreground">Right now</dt>
                   <dd className="text-right">
-                    {windowOpen ? <Pill tone="success">Within hours</Pill> : <Pill tone="neutral">Closed</Pill>}
+                    {windowOpen ? <Pill tone="success">Open</Pill> : <Pill tone="neutral">Closed</Pill>}
                     {!windowOpen && nextOpen && <div className="mt-1 text-xs text-muted-foreground">opens {formatRelative(nextOpen)}</div>}
                   </dd>
                 </div>
                 <div className="space-y-1.5 border-t pt-3">
-                  <dt className="text-muted-foreground">Accounts</dt>
+                  <dt className="text-muted-foreground">Sending from</dt>
                   {accounts.length ? (
                     accounts.map((a) => (
                       <dd key={a.id} className="flex items-center justify-between gap-2">
                         <span className="truncate">{a.email}</span>
-                        {a.provider === "test" ? <Pill tone="test">Test</Pill> : a.status !== "active" ? <Pill tone="danger">{a.status.replace("_", " ")}</Pill> : null}
+                        {a.provider === "test" ? <Pill tone="test">Test</Pill> : a.status !== "active" ? <AccountStatusBadge status={a.status} /> : null}
                       </dd>
                     ))
                   ) : (
@@ -543,9 +565,64 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
         </div>
 
         <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-sm">People in this campaign</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                {leadCount > people.length
+                  ? `Showing ${formatNumber(people.length)} of ${formatNumber(leadCount)}, by email. Search the rest on the review page.`
+                  : `${pluralize(leadCount, "person", "people")}, by email.`}
+              </p>
+            </div>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/campaigns/${id}/review?filter=all`}>Review all</Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="px-0">
+            {people.length ? (
+              <div className="max-h-[28rem] overflow-y-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-6">Name</TableHead>
+                      <TableHead>Email</TableHead>
+                      <TableHead>Company</TableHead>
+                      <TableHead>Subject</TableHead>
+                      <TableHead className="pr-6 text-right">Message</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {people.map((p) => {
+                      const name = [p.firstName, p.lastName].filter(Boolean).join(" ");
+                      return (
+                        <TableRow key={p.leadId}>
+                          <TableCell className="pl-6 font-medium">{name || <span className="text-muted-foreground">—</span>}</TableCell>
+                          <TableCell>
+                            <Link className="hover:underline" href={`/campaigns/${id}/review?filter=all&q=${encodeURIComponent(p.email)}`}>
+                              {p.email}
+                            </Link>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">{p.company || "—"}</TableCell>
+                          <TableCell className="max-w-xs truncate text-muted-foreground">{p.subject ?? "—"}</TableCell>
+                          <TableCell className="pr-6 text-right">
+                            {p.status ? <MessageStatusBadge status={p.status} isTest={p.isTest ?? false} /> : <Pill tone="neutral">Not prepared</Pill>}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : (
+              <p className="px-6 text-sm text-muted-foreground">No leads yet. Add them from the Leads page.</p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
           <CardHeader>
-            <CardTitle className="text-sm">Recent sending activity</CardTitle>
-            <p className="text-xs text-muted-foreground">Most recent attempts first. A retry can appear more than once for the same email.</p>
+            <CardTitle className="text-sm">Recent emails</CardTitle>
+            <p className="text-xs text-muted-foreground">Newest first. If we try an email again, it appears more than once.</p>
           </CardHeader>
           <CardContent className="px-0">
             {logs.length ? (
@@ -576,7 +653,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
                 </TableBody>
               </Table>
             ) : (
-              <p className="px-6 text-sm text-muted-foreground">No delivery attempts recorded yet.</p>
+              <p className="px-6 text-sm text-muted-foreground">Nothing sent yet.</p>
             )}
           </CardContent>
         </Card>
@@ -588,7 +665,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
                 variant="ghost"
                 destructive
                 title="Delete this campaign?"
-                description="The campaign and its unsent messages are removed. Leads and templates are not affected."
+                description="The campaign and its unsent emails are removed. Leads and templates are not affected."
                 confirmLabel="Delete campaign"
                 action={deleteCampaignAction.bind(null, id)}
               >
@@ -599,7 +676,7 @@ export default async function CampaignPage({ params }: PageProps<"/campaigns/[id
               variant="ghost"
               destructive
               title="Cancel this campaign?"
-              description="All unsent messages are skipped and the campaign cannot be restarted. Messages already sent are unaffected."
+              description="Unsent emails won’t go out and you can’t restart this campaign. To stop for a while, use Pause instead."
               confirmLabel="Cancel campaign"
               action={cancelAction.bind(null, id)}
             >

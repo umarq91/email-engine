@@ -36,12 +36,12 @@ export function sampleOverview(now = new Date()): OverviewData {
       { id: "sample-4", name: "Newsletter creators (sample)", status: "ready_for_review", delivered: 0, inFlight: 0, approved: 0, pending: 86 },
     ],
     activity: [
-      { id: "a1", who: "Sample user", what: "approved 42 messages in Founders, UK", ago: ago(8) },
+      { id: "a1", who: "Sample user", what: "approved 42 emails in Founders, UK", ago: ago(8) },
       { id: "a2", who: "Sample user", what: "started the campaign Agency owners", ago: ago(55) },
       { id: "a3", who: "Sample user", what: "imported 320 leads from leads-march.csv", ago: ago(190) },
       { id: "a4", who: "Sample user", what: "edited the template Short intro", ago: ago(420) },
       { id: "a5", who: null, what: "an unsubscribe was recorded", ago: ago(1500) },
-      { id: "a6", who: "Sample user", what: "connected a sending account", ago: ago(4300) },
+      { id: "a6", who: "Sample user", what: "connected an email account", ago: ago(4300) },
     ],
   };
 }

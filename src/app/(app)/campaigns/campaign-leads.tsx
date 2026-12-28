@@ -19,7 +19,7 @@ type ImportOption = { id: string; label: string; hint?: string };
 const PAGE = 25;
 
 const STATUS_TONE = { ready: "success", missing_data: "warning", suppressed: "danger", excluded: "neutral", invalid: "neutral" } as const;
-const STATUS_LABEL = { ready: "Ready", missing_data: "Missing data", suppressed: "Suppressed", excluded: "Excluded", invalid: "Invalid" } as const;
+const STATUS_LABEL = { ready: "Ready", missing_data: "Missing details", suppressed: "Do not email", excluded: "Left out", invalid: "Wrong address" } as const;
 
 function Option({ icon: Icon, title, text, children }: { icon: React.ComponentType<{ className?: string }>; title: string; text: string; children: React.ReactNode }) {
   return (
@@ -176,7 +176,7 @@ export function CampaignLeads({ leads, onChange, imports }: { leads: LeadChip[];
             </span>
             <span className="block text-xs text-muted-foreground">
               {leads.length
-                ? `${formatNumber(counts.ready + counts.missing_data)} will be emailed${skipped ? ` · ${formatNumber(skipped)} left out (suppressed, excluded or invalid)` : ""}${counts.missing_data ? ` · ${formatNumber(counts.missing_data)} with missing data` : ""}`
+                ? `${formatNumber(counts.ready + counts.missing_data)} will be emailed${skipped ? ` · ${formatNumber(skipped)} won’t be emailed` : ""}${counts.missing_data ? ` · ${formatNumber(counts.missing_data)} with missing details` : ""}`
                 : "Nobody yet. Use one of the options above."}
             </span>
           </span>

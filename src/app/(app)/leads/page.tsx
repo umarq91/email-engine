@@ -6,6 +6,8 @@ import { FilterTabs } from "@/components/filter-tabs";
 import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
 import { SearchInput } from "@/components/search-input";
+import { PendingResults } from "@/components/navigation-feedback";
+import { TableSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { formatNumber } from "@/lib/format";
 import { requireUser } from "@/server/auth/session";
@@ -40,7 +42,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
     <>
       <PageHeader
         title="Leads"
-        description={`${formatNumber(counts.total)} contacts in the workspace`}
+        description={`${formatNumber(counts.total)} people you can reach out to`}
         actions={
           <>
             <Button variant="outline" asChild>
@@ -61,7 +63,7 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
         <EmptyState
           icon={Users}
           title="No leads yet"
-          description="Import a CSV or Excel file, or add a lead by hand. Every address is validated before it is saved."
+          description="Import a CSV or Excel file, or add a lead by hand. We check every address for you."
           action={
             <div className="flex flex-wrap items-center justify-center gap-2">
               <Button asChild>
@@ -94,16 +96,17 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
               items={[
                 { value: "all", label: "All" },
                 { value: "ready", label: "Ready" },
-                { value: "issues", label: "Missing data" },
-                { value: "invalid", label: "Invalid", count: counts.invalid },
-                { value: "excluded", label: "Excluded", count: counts.excluded },
-                { value: "suppressed", label: "Suppressed" },
+                { value: "issues", label: "Missing details" },
+                { value: "invalid", label: "Wrong address", count: counts.invalid },
+                { value: "excluded", label: "Left out", count: counts.excluded },
+                { value: "suppressed", label: "Do not email" },
               ]}
             />
             <SearchInput placeholder="Search name, email, company…" />
           </div>
+          <PendingResults fallback={<TableSkeleton columns={6} rows={10} />}>
           {rows.length ? (
-            <>
+            <div className="space-y-4">
               <LeadsTable
                 key={JSON.stringify(params) + page}
                 rows={rows.map(({ lead, suppressed, campaignCount }) => ({
@@ -118,10 +121,11 @@ export default async function LeadsPage({ searchParams }: PageProps<"/leads">) {
                 sort={{ sort: query.sort ?? "created", dir: query.dir ?? "desc" }}
               />
               <Pager page={page} pageSize={pageSize} total={total} pathname="/leads" params={params} />
-            </>
+            </div>
           ) : (
             <EmptyState icon={Users} title="No leads match" description="Try a different search or filter." />
           )}
+          </PendingResults>
         </div>
       )}
     </>

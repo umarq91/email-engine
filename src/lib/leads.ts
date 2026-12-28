@@ -105,13 +105,13 @@ export type LeadFlag =
 export const FLAG_LABELS: Record<LeadFlag | "already_exists" | "suppressed", string> = {
   missing_email: "No email",
   invalid_email: "Invalid email",
-  email_extracted: "Email extracted from text",
-  role_account: "Role address (info@, sales@…)",
+  email_extracted: "Email found in other text",
+  role_account: "Shared address (info@, sales@…)",
   missing_first_name: "No first name",
   missing_company: "No company",
   duplicate_in_file: "Duplicate in file",
   already_exists: "Already in leads",
-  suppressed: "Suppressed",
+  suppressed: "Do not email",
 };
 
 export type NormalizedLead = {

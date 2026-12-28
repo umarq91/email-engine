@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { AlertTriangle, Plus } from "lucide-react";
+import { AlertTriangle, ArrowRight, Plus } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { SetupCard } from "@/components/setup-checklist";
+import { TechNote } from "@/components/tech-note";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { describeAudit } from "@/lib/audit-labels";
-import { formatRelative } from "@/lib/format";
+import { formatRelative, pluralize } from "@/lib/format";
 import { sampleOverview, type OverviewData } from "@/lib/overview-data";
 import { activeCampaignIds, recentAudit, workspaceTotals } from "@/server/analytics";
 import { requireUser } from "@/server/auth/session";
@@ -35,6 +36,14 @@ export default async function OverviewPage() {
   const m = totals.messages;
 
   const firstName = user.name.split(" ")[0];
+  // The one thing most worth doing now: emails nobody has read come before emails nobody has started.
+  const toReview = active.find((d) => d.stats.pending > 0);
+  const toStart = active.find((d) => d.campaign.status === "approved" && d.stats.approved > 0);
+  const nextStep = toReview
+    ? { title: `${pluralize(toReview.stats.pending, "email")} waiting for your review`, text: `In “${toReview.campaign.name}”. Nothing is sent until you approve it.`, href: `/campaigns/${toReview.campaign.id}/review`, cta: "Review emails" }
+    : toStart
+      ? { title: `“${toStart.campaign.name}” is ready to send`, text: `${pluralize(toStart.stats.approved, "approved email")} waiting for you to press start.`, href: `/campaigns/${toStart.campaign.id}`, cta: "Open campaign" }
+      : null;
 
   const real: OverviewData = {
     leads: { total: totals.leads.total, ready: totals.leads.ready },
@@ -56,8 +65,8 @@ export default async function OverviewPage() {
   return (
     <>
       <PageHeader
-        title="Dashboard"
-        description={`Welcome back, ${firstName}. Plan, review and send your outreach with ease.`}
+        title="Overview"
+        description={`Welcome back, ${firstName}. Here’s where things stand.`}
         actions={
           <>
             <Button asChild size="lg">
@@ -76,23 +85,34 @@ export default async function OverviewPage() {
         {!worker.online && (
           <Alert variant="destructive">
             <AlertTriangle />
-            <AlertTitle>The sending worker is not running</AlertTitle>
+            <AlertTitle>Email sending is switched off</AlertTitle>
             <AlertDescription>
-              Approved messages stay queued until it is. Start it with <code className="font-mono">pnpm worker</code>.
+              Your approved emails are safe and will go out once it is back on. Ask the person who looks after Email Engine to turn it on.
+              <TechNote>Run <code>pnpm worker</code> on the server.</TechNote>
             </AlertDescription>
           </Alert>
         )}
         {totals.accounts.attention > 0 && (
           <Alert variant="destructive">
             <AlertTriangle />
-            <AlertTitle>{totals.accounts.attention === 1 ? "A sending account needs" : `${totals.accounts.attention} sending accounts need`} attention</AlertTitle>
+            <AlertTitle>{totals.accounts.attention === 1 ? "An email account needs" : `${totals.accounts.attention} email accounts need`} attention</AlertTitle>
             <AlertDescription>
               <Link href="/accounts" className="underline">
-                Reconnect on the Sending Accounts page
+                Open email accounts to reconnect
               </Link>
-              . Its messages are waiting, not lost.
+              . Its emails are waiting, not lost.
             </AlertDescription>
           </Alert>
+        )}
+
+        {nextStep && (
+          <section aria-label="Next step" className="flex flex-col gap-3 rounded-2xl border border-primary/40 bg-brand-muted/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-base font-semibold wrap-anywhere">{nextStep.title}</p>
+              <p className="text-sm wrap-anywhere text-muted-foreground">{nextStep.text}</p>
+            </div>
+            <Button asChild className="shrink-0 self-start sm:self-center"><Link href={nextStep.href}>{nextStep.cta} <ArrowRight /></Link></Button>
+          </section>
         )}
 
         <OverviewBoard

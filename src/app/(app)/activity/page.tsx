@@ -5,6 +5,8 @@ import { EmptyState } from "@/components/empty-state";
 import { FilterTabs } from "@/components/filter-tabs";
 import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
+import { PendingResults } from "@/components/navigation-feedback";
+import { TableSkeleton } from "@/components/skeletons";
 import { MessageStatusBadge, Pill } from "@/components/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { describeAudit } from "@/lib/audit-labels";
@@ -16,10 +18,10 @@ import { auditLogs, campaigns, sendingAccounts, sendingLogs, users } from "@/ser
 /** The page reads the session and live data, so there is no static shell worth prerendering. */
 export const instant = false;
 
-export const metadata = { title: "Activity logs" };
+export const metadata = { title: "Activity" };
 
 const OUTCOMES = ["sent", "simulated", "retrying", "failed", "skipped", "requeued"] as const;
-const OUTCOME_LABEL: Record<string, string> = { retrying: "Will retry", failed: "Failed", skipped: "Skipped", requeued: "Returned to queue" };
+const OUTCOME_LABEL: Record<string, string> = { retrying: "Will retry", failed: "Failed", skipped: "Skipped", requeued: "Moved back to waiting" };
 
 export default async function ActivityPage({ searchParams }: PageProps<"/activity">) {
   await requireUser();
@@ -31,7 +33,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
 
   return (
     <>
-      <PageHeader title="Activity logs" description="Every send attempt and every action taken in the workspace." />
+      <PageHeader title="Activity" description="Every email we tried to send, and everything your team has done." />
       <div className="space-y-4">
         <FilterTabs
           pathname="/activity"
@@ -39,8 +41,8 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
           current={tab === "audit" ? "audit" : "all"}
           baseParams={{}}
           items={[
-            { value: "all", label: "Sending log" },
-            { value: "audit", label: "Audit log" },
+            { value: "all", label: "Emails" },
+            { value: "audit", label: "Team activity" },
           ]}
         />
         {tab === "sending" ? <SendingLog outcome={outcome} page={page} pageSize={pageSize} /> : <AuditLog page={page} pageSize={pageSize} />}
@@ -70,21 +72,22 @@ async function SendingLog({ outcome, page, pageSize }: { outcome?: (typeof OUTCO
         param="outcome"
         current={outcome ?? "all"}
         baseParams={{}}
-        items={[{ value: "all", label: "All outcomes" }, ...OUTCOMES.map((o) => ({ value: o, label: o === "sent" ? "Sent" : o === "simulated" ? "Simulated" : OUTCOME_LABEL[o] }))]}
+        items={[{ value: "all", label: "All results" }, ...OUTCOMES.map((o) => ({ value: o, label: o === "sent" ? "Sent" : o === "simulated" ? "Simulated" : OUTCOME_LABEL[o] }))]}
       />
+      <PendingResults fallback={<TableSkeleton columns={6} rows={10} />}>
       {rows.length ? (
-        <>
+        <div className="space-y-3">
           <div className="overflow-x-auto rounded-2xl border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>When</TableHead>
-                  <TableHead>Recipient</TableHead>
-                  <TableHead>Outcome</TableHead>
+                  <TableHead>Sent to</TableHead>
+                  <TableHead>Result</TableHead>
                   <TableHead>Campaign</TableHead>
                   <TableHead>From</TableHead>
-                  <TableHead className="text-right">Attempt</TableHead>
-                  <TableHead>Detail</TableHead>
+                  <TableHead className="text-right">Tries</TableHead>
+                  <TableHead>What happened</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -110,9 +113,8 @@ async function SendingLog({ outcome, page, pageSize }: { outcome?: (typeof OUTCO
                     </TableCell>
                     <TableCell className="max-w-48 truncate text-muted-foreground">{account ?? "—"}</TableCell>
                     <TableCell className="text-right tabular">{l.attempt}</TableCell>
-                    <TableCell className="max-w-sm truncate text-xs text-muted-foreground" title={l.errorMessage ?? undefined}>
-                      {l.errorCode ? <span className="font-mono">{l.errorCode}</span> : null} {l.errorMessage}
-                      {l.durationMs != null && !l.errorCode ? `${l.durationMs} ms` : null}
+                    <TableCell className="max-w-sm truncate text-xs text-muted-foreground" title={[l.errorMessage, l.errorCode && `(${l.errorCode})`].filter(Boolean).join(" ") || undefined}>
+                      {l.errorMessage ?? l.errorCode}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -120,10 +122,11 @@ async function SendingLog({ outcome, page, pageSize }: { outcome?: (typeof OUTCO
             </Table>
           </div>
           <Pager page={page} pageSize={pageSize} total={total} pathname="/activity" params={{ outcome }} />
-        </>
+        </div>
       ) : (
-        <EmptyState icon={Activity} title="No send attempts yet" description="Each attempt — sent, retried, failed or skipped — is logged here." />
+        <EmptyState icon={Activity} title="No emails yet" description="Every email we send, skip or try again shows up here." />
       )}
+      </PendingResults>
     </div>
   );
 }
@@ -141,7 +144,7 @@ async function AuditLog({ page, pageSize }: { page: number; pageSize: number }) 
   ]);
   const link = (type: string | null, id: string | null) =>
     type === "campaign" && id ? `/campaigns/${id}` : type === "template" && id ? `/templates/${id}` : type === "lead_import" && id ? `/leads?import=${id}` : null;
-  return rows.length ? (
+  return <PendingResults fallback={<TableSkeleton columns={4} rows={10} />}>{rows.length ? (
     <div className="space-y-3">
       <div className="overflow-x-auto rounded-2xl border bg-card">
         <Table>
@@ -150,8 +153,7 @@ async function AuditLog({ page, pageSize }: { page: number; pageSize: number }) 
               <TableHead>When</TableHead>
               <TableHead>Who</TableHead>
               <TableHead>What</TableHead>
-              <TableHead>Action</TableHead>
-              <TableHead>IP</TableHead>
+              <TableHead>IP address</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -162,7 +164,6 @@ async function AuditLog({ page, pageSize }: { page: number; pageSize: number }) 
                   <TableCell className="whitespace-nowrap text-muted-foreground">{formatDateTime(log.createdAt)}</TableCell>
                   <TableCell>{userName ? <span title={userEmail ?? undefined}>{userName}</span> : <span className="text-muted-foreground">System</span>}</TableCell>
                   <TableCell>{href ? <Link href={href} className="hover:underline">{describeAudit(log.action, log.metadata)}</Link> : describeAudit(log.action, log.metadata)}</TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">{log.action}</TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">{log.ip ?? ""}</TableCell>
                 </TableRow>
               );
@@ -174,5 +175,5 @@ async function AuditLog({ page, pageSize }: { page: number; pageSize: number }) 
     </div>
   ) : (
     <EmptyState icon={Activity} title="No activity yet" />
-  );
+  )}</PendingResults>;
 }

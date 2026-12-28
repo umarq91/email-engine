@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import { Pager } from "@/components/pager";
 import { SearchInput } from "@/components/search-input";
 import { CampaignStatusBadge } from "@/components/status-badge";
+import { PendingResults } from "@/components/navigation-feedback";
+import { ReviewSkeleton } from "@/components/skeletons";
 import { requireUser } from "@/server/auth/session";
 import { getCampaignDetail, listReviewMessages, REVIEW_FILTERS, type ReviewFilter } from "@/server/campaigns";
 import { getSettings, unsubscribeLinks } from "@/server/settings";
@@ -14,7 +16,7 @@ import { ReviewWorkspace } from "./review-workspace";
 /** The page reads the session and live data, so there is no static shell worth prerendering. */
 export const instant = false;
 
-export const metadata = { title: "Review messages" };
+export const metadata = { title: "Review emails" };
 
 export default async function ReviewPage({ params, searchParams }: PageProps<"/campaigns/[id]/review">) {
   await requireUser();
@@ -38,10 +40,10 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/c
         back={{ href: `/campaigns/${id}`, label: detail.campaign.name }}
         title={
           <span className="flex items-center gap-3">
-            Review messages <CampaignStatusBadge status={detail.campaign.status} />
+            Review emails <CampaignStatusBadge status={detail.campaign.status} />
           </span>
         }
-        description="Nothing is sent unless it is approved here. Edits apply to one email only and never change the template."
+        description="Read each email and approve the good ones. Only approved emails are ever sent."
       />
       <div className="space-y-4">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
@@ -51,19 +53,21 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/c
             current={filter}
             baseParams={{ q }}
             items={[
-              { value: "pending", label: "Pending", count: s.pending },
+              { value: "pending", label: "To review", count: s.pending },
               { value: "approved", label: "Approved", count: s.approved },
               { value: "rejected", label: "Rejected", count: s.rejected },
-              { value: "missing", label: "Missing data", count: s.missingData },
-              { value: "queued", label: "Queued", count: s.queued + s.sending },
+              { value: "missing", label: "Missing details", count: s.missingData },
+              { value: "queued", label: "Waiting to send", count: s.queued + s.sending },
               { value: "sent", label: "Sent", count: s.sent + s.simulated },
               { value: "failed", label: "Failed", count: s.failed },
               { value: "skipped", label: "Skipped", count: s.skipped },
               { value: "all", label: "All", count: s.total },
             ]}
           />
-          <SearchInput placeholder="Search recipient, subject, company…" />
+          <SearchInput placeholder="Search name, subject or company…" />
         </div>
+        <PendingResults fallback={<ReviewSkeleton />}>
+        <div className="space-y-4">
         <ReviewWorkspace
           key={`${filter}|${q ?? ""}|${page}`}
           campaignId={id}
@@ -98,6 +102,8 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/c
           }))}
         />
         <Pager page={page} pageSize={pageSize} total={total} pathname={`/campaigns/${id}/review`} params={{ filter, q }} />
+        </div>
+        </PendingResults>
       </div>
     </>
   );

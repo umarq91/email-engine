@@ -20,6 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ActionResult } from "@/lib/action-result";
 import type { Footer } from "@/lib/body";
 import { bodyToText } from "@/lib/body";
+import { fieldLabel } from "@/lib/email-fields";
 import { formatDateTime, formatNumber, pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { MessageStatus } from "@/server/db/schema";
@@ -46,11 +47,11 @@ type Message = {
 
 const REVIEWABLE: MessageStatus[] = ["pending", "approved", "rejected"];
 const REASONS: Record<string, string> = {
-  suppressed: "Recipient is on the suppression list",
-  invalid_email: "Invalid email address",
-  excluded: "Lead is excluded",
+  suppressed: "This person is on the do-not-email list",
+  invalid_email: "The email address is wrong",
+  excluded: "You left this person out",
   campaign_cancelled: "Campaign was cancelled",
-  unsubscribed: "Recipient unsubscribed",
+  unsubscribed: "This person unsubscribed",
 };
 
 export function ReviewWorkspace({
@@ -110,7 +111,7 @@ export function ReviewWorkspace({
   const approveOne = useCallback(
     (m: Message) => {
       if (!canReview || !REVIEWABLE.includes(m.status)) return;
-      if (m.missingVariables.length) return void toast.error("Edit this message first: it has missing data.");
+      if (m.missingVariables.length) return void toast.error("Some details are missing. Edit this email first.");
       runAction(() => approveAction(campaignId, { ids: [m.id] }), () => patch([m.id], "approved"), undefined);
       advance();
     },
@@ -177,7 +178,7 @@ export function ReviewWorkspace({
       <EmptyState
         icon={CheckCheck}
         title={filter === "pending" ? "Nothing waiting for review" : "No messages here"}
-        description={filter === "pending" ? "Every message has been reviewed. Check the Approved tab or go back to the campaign to start sending." : "Try another filter."}
+        description={filter === "pending" ? "You’ve been through every email. Go back to the campaign to start sending." : "Try another filter."}
         action={
           <Button variant="outline" asChild>
             <Link href={`/campaigns/${campaignId}`}>Back to campaign</Link>
@@ -206,7 +207,7 @@ export function ReviewWorkspace({
                 <X /> Reject
               </Button>
               <Button size="sm" variant="outline" disabled={!canReview || pending} onClick={() => runAction(() => unreviewAction(campaignId, selection), () => patch([...selected], "pending"), clearSel)}>
-                <Undo2 /> Back to pending
+                <Undo2 /> Review again
               </Button>
               <Button size="icon-sm" variant="ghost" onClick={clearSel} aria-label="Clear selection">
                 <X />
@@ -220,27 +221,27 @@ export function ReviewWorkspace({
               onCheckedChange={() => setSelected(new Set(messages.map((m) => m.id)))}
               aria-label="Select all on this page"
             />
-            <span className="text-muted-foreground">Select messages for bulk actions</span>
+            <span className="text-muted-foreground">Select several at once</span>
             <Tooltip>
               <TooltipTrigger asChild>
                 <span className="ml-2 hidden items-center gap-1 text-xs text-muted-foreground md:inline-flex">
-                  <Keyboard className="size-3.5" /> j/k move · a approve · r reject · e edit · x select
+                  <Keyboard className="size-3.5" /> Shortcuts: J next · K back · A approve · R reject · E edit · X select
                 </span>
               </TooltipTrigger>
-              <TooltipContent>Keyboard shortcuts work when no field is focused.</TooltipContent>
+              <TooltipContent>Press these keys when you’re not typing in a box.</TooltipContent>
             </Tooltip>
             {canReview && pendingWithoutIssues > 0 && (
               <div className="ml-auto">
                 <ConfirmButton
                   size="sm"
                   variant="default"
-                  title={`Approve ${pluralize(pendingWithoutIssues, "pending message")}?`}
-                  description="Every pending message without missing data is approved for sending. Messages with missing data stay pending until you edit them."
+                  title={`Approve ${pluralize(pendingWithoutIssues, "email")}?`}
+                  description="Every email with all its details filled in is approved. Ones with missing details stay here until you fix them."
                   confirmLabel="Approve all"
                   action={() => approveAction(campaignId, { filter: "pending" })}
                   onDone={() => router.refresh()}
                 >
-                  <CheckCheck /> Approve all pending ({formatNumber(pendingWithoutIssues)})
+                  <CheckCheck /> Approve all ({formatNumber(pendingWithoutIssues)})
                 </ConfirmButton>
               </div>
             )}
@@ -248,7 +249,7 @@ export function ReviewWorkspace({
         )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <motion.div ref={listRef} layoutScroll className="max-h-[calc(100svh-15rem)] overflow-y-auto rounded-2xl border bg-card">
           <ul className="divide-y">
             {messages.map((m, i) => (
@@ -291,7 +292,7 @@ export function ReviewWorkspace({
                   <div className="truncate text-xs text-muted-foreground">{bodyToText(m.body).slice(0, 140)}</div>
                   {(m.missingVariables.length > 0 || m.isEdited) && (
                     <div className="flex flex-wrap gap-1 pt-1">
-                      {m.missingVariables.length > 0 && <Pill tone="warning">Missing {m.missingVariables.join(", ")}</Pill>}
+                      {m.missingVariables.length > 0 && <Pill tone="warning">Missing {m.missingVariables.map(fieldLabel).join(", ")}</Pill>}
                       {m.isEdited && <Pill tone="info">Edited</Pill>}
                     </div>
                   )}
@@ -331,7 +332,7 @@ export function ReviewWorkspace({
                       size="sm"
                       variant="ghost"
                       title="Reset to template?"
-                      description="Your edits to this email are discarded and it is re-rendered from the campaign template and the lead’s current data. It will need approval again."
+                      description="Your changes to this email are lost and it goes back to the template with the lead’s latest details. You’ll need to approve it again."
                       confirmLabel="Reset"
                       action={() => resetMessageAction(campaignId, current.id)}
                       onDone={() => router.refresh()}
@@ -350,7 +351,7 @@ export function ReviewWorkspace({
                     </Button>
                   ) : (
                     <Button size="sm" variant="outline" onClick={() => runAction(() => unreviewAction(campaignId, { ids: [current.id] }), () => patch([current.id], "pending"))}>
-                      <Undo2 /> Unapprove
+                      <Undo2 /> Undo approval
                     </Button>
                   )}
                 </>
@@ -361,9 +362,9 @@ export function ReviewWorkspace({
               <div className="flex items-start gap-2 rounded-xl bg-warning/10 px-3 py-2 text-xs">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
                 <span>
-                  No value for {current.missingVariables.map((v) => `{{${v}}}`).join(", ")} — the text below has gaps. Edit this email, or{" "}
+                  We don’t have this person’s {current.missingVariables.map((v) => fieldLabel(v).toLowerCase()).join(", ")}, so there’s a gap below. Edit this email, or{" "}
                   <Link className="underline" href={`/leads?q=${encodeURIComponent(current.toEmail)}`}>
-                    fix the lead
+                    add it to the lead
                   </Link>{" "}
                   and reset it to the template.
                 </span>
@@ -376,17 +377,17 @@ export function ReviewWorkspace({
                   <ConfirmButton
                     size="xs"
                     variant="outline"
-                    title="Approve this message for another attempt?"
+                    title="Try sending this again?"
                     description={
                       current.lastErrorCode === "outcome_unknown"
-                        ? "We could not confirm whether the earlier attempt was delivered. Check the sender’s Sent folder first — retrying may send a duplicate."
-                        : "The message goes back into the queue and is sent within the campaign’s normal limits."
+                        ? "We’re not sure whether it was sent the first time. Check your Sent folder first, or this person may get it twice."
+                        : "It will be sent during the campaign’s normal hours."
                     }
-                    confirmLabel="Retry"
+                    confirmLabel="Try again"
                     action={() => retryMessageAction(campaignId, current.id)}
                     onDone={() => router.refresh()}
                   >
-                    Retry
+                    Try again
                   </ConfirmButton>
                 )}
               </div>
@@ -421,9 +422,9 @@ export function ReviewWorkspace({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="edit-body">Body</Label>
-                  <Textarea id="edit-body" value={draft.body} onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))} rows={14} className="font-mono text-[13px] leading-relaxed" />
+                  <Textarea id="edit-body" value={draft.body} onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))} rows={14} className="leading-relaxed" />
                 </div>
-                <p className="text-xs text-muted-foreground">Only this email changes. The template stays as it is. Saving moves the email back to pending.</p>
+                <p className="text-xs text-muted-foreground">Only this person’s email changes. You’ll need to approve it again after saving.</p>
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="ghost" onClick={() => setEditingId(null)}>
                     Cancel

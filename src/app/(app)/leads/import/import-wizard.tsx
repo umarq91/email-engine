@@ -36,7 +36,7 @@ type Totals = { created: number; updated: number; unchanged: number; rejected: n
 const PAGE = 50;
 const STEPS: { key: Step; label: string }[] = [
   { key: "upload", label: "Upload" },
-  { key: "map", label: "Map columns" },
+  { key: "map", label: "Match columns" },
   { key: "review", label: "Review" },
   { key: "importing", label: "Import" },
 ];
@@ -124,7 +124,7 @@ export function ImportWizard({ embedded }: { embedded?: { actionLabel: string; o
 
   async function toReview() {
     setError(null);
-    setBusy("Validating rows…");
+    setBusy("Checking every row…");
     try {
       const res = await ask({ type: "normalize", mapping }, "normalized");
       const emails = res.leads.filter((l) => l.email && l.emailValid).map((l) => l.email);
@@ -340,7 +340,7 @@ export function ImportWizard({ embedded }: { embedded?: { actionLabel: string; o
             <Alert>
               <AlertTriangle />
               <AlertTitle>No email column selected</AlertTitle>
-              <AlertDescription>Emails will be extracted from any column that contains an address. Map the email column if you have one.</AlertDescription>
+              <AlertDescription>We’ll look for email addresses in every column. If one column holds them, choose it below.</AlertDescription>
             </Alert>
           )}
           <div className="overflow-hidden rounded-2xl border bg-card">
@@ -349,7 +349,7 @@ export function ImportWizard({ embedded }: { embedded?: { actionLabel: string; o
                 <TableRow>
                   <TableHead className="w-[28%]">Column in file</TableHead>
                   <TableHead>Sample values</TableHead>
-                  <TableHead className="w-[240px]">Import as</TableHead>
+                  <TableHead className="w-[240px]">What is it?</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -395,7 +395,7 @@ export function ImportWizard({ embedded }: { embedded?: { actionLabel: string; o
                 <Label className="flex items-start gap-2 font-normal">
                   <RadioGroupItem value="skip" className="mt-0.5" />
                   <span>
-                    Keep the existing lead <span className="text-muted-foreground">— link it to this import without changing it</span>
+                    Keep the existing lead <span className="text-muted-foreground">— don’t change their details</span>
                   </span>
                 </Label>
                 <Label className="flex items-start gap-2 font-normal">
@@ -413,7 +413,7 @@ export function ImportWizard({ embedded }: { embedded?: { actionLabel: string; o
             </Button>
             <Button onClick={toReview} disabled={!!busy}>
               {busy ? <Loader2 className="animate-spin" /> : <ArrowRight />}
-              {busy ?? "Validate and preview"}
+              {busy ?? "Check and preview"}
             </Button>
           </div>
         </div>
@@ -426,7 +426,7 @@ export function ImportWizard({ embedded }: { embedded?: { actionLabel: string; o
               ["Rows in file", leads.length],
               ["Will be imported", toImport.length],
               ["Already in leads", toImport.filter((l) => existing.has(l.email)).length],
-              ["Excluded by you", importable.length - toImport.length],
+              ["Left out by you", importable.length - toImport.length],
               ["Cannot import", blocked],
             ].map(([label, n]) => (
               <Card key={label as string} className="py-0">
@@ -447,7 +447,7 @@ export function ImportWizard({ embedded }: { embedded?: { actionLabel: string; o
                       ["all", "All", leads.length],
                       ["ready", "Ready", null],
                       ["issues", "Needs attention", leads.filter((l) => isImportable(l) && withIssues(l)).length],
-                      ["excluded", "Excluded", importable.length - toImport.length],
+                      ["excluded", "Left out", importable.length - toImport.length],
                       ["blocked", "Cannot import", blocked],
                     ] as [ReviewFilter, string, number | null][]
                   ).map(([key, label, n]) => (

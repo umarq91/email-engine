@@ -4,6 +4,7 @@ import { usableAccounts } from "./accounts";
 import { db } from "./db";
 import { leadImports, type Campaign } from "./db/schema";
 import { listTemplates } from "./templates";
+import { env } from "./env";
 import { getSettings } from "./settings";
 import { localParts } from "@/lib/schedule";
 
@@ -21,12 +22,14 @@ export async function campaignFormOptions() {
 }
 
 export async function defaultCampaignValues() {
-  const s = await getSettings();
+  const [s, accounts] = await Promise.all([getSettings(), usableAccounts()]);
+  const wanted = env().DEFAULT_SENDING_ACCOUNT;
+  const fallback = wanted ? accounts.filter((a) => a.email.toLowerCase() === wanted).map((a) => a.id) : [];
   return {
     name: "",
     description: "",
     templateId: null,
-    sendingAccountIds: [],
+    sendingAccountIds: fallback as string[],
     timezone: s.defaultTimezone,
     windowStart: "09:00",
     windowEnd: "17:00",

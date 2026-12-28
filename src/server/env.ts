@@ -15,6 +15,8 @@ const schema = z.object({
     .optional()
     .transform((v) => v !== "false"),
   OUTBOX_DIR: z.string().default("./.outbox"),
+  /** Sending account pre-selected on every new campaign, by its email address. */
+  DEFAULT_SENDING_ACCOUNT: z.string().trim().toLowerCase().optional().default(""),
   DISPATCH_INTERVAL_MS: z.coerce.number().int().min(1000).default(10_000),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
 });

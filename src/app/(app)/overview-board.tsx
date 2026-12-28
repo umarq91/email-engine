@@ -28,38 +28,6 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
 
   return (
     <div className="space-y-5">
-      <section className="rounded-2xl border bg-card" aria-label="Sample data preview">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          aria-controls="sample-data-panel"
-          className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left"
-        >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-muted text-primary">
-            <FlaskConical className="size-4" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold">Sample data preview</span>
-            <span className="block text-xs text-muted-foreground">{useSample ? "On: you are looking at made-up figures" : "Off: showing your real workspace"}</span>
-          </span>
-          <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-180")} />
-        </button>
-        <div id="sample-data-panel" className={cn("grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
-          <div className="overflow-hidden" inert={!open}>
-            <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="max-w-xl text-sm text-muted-foreground">
-                See what a busy dashboard looks like with made-up leads, campaigns and activity. It is only a preview: nothing is saved, sent or counted, and switching it off brings your real figures straight back.
-              </p>
-              <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
-                <Switch checked={useSample} onCheckedChange={setUseSample} aria-label="Show sample data" />
-                Show sample data
-              </label>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {useSample && (
         <div role="status" className="flex flex-col gap-2 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <span>
@@ -74,8 +42,8 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
       <div key={useSample ? "sample" : "real"} className="space-y-5">
         <Stagger className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StaggerItem><Stat feature href="/leads" label="Total leads" value={d.leads.total} hint={`${formatNumber(d.leads.ready)} ready to contact`} /></StaggerItem>
-          <StaggerItem><Stat href="/campaigns" label="Awaiting review" value={m.pending} hint={m.pending ? "Nothing sends until approved" : "All caught up"} /></StaggerItem>
-          <StaggerItem><Stat href="/campaigns" label="Approved, not sent" value={m.approved} hint="Queued or sending" /></StaggerItem>
+          <StaggerItem><Stat href="/campaigns" label="Emails to review" value={m.pending} hint={m.pending ? "Sent only if you approve" : "All caught up"} /></StaggerItem>
+          <StaggerItem><Stat href="/campaigns" label="Waiting to send" value={m.approved} hint="You’ve approved these" /></StaggerItem>
           <StaggerItem>
             <Stat href="/activity" label="Emails sent" value={m.sent} hint={`${formatNumber(m.sentToday)} in last 24 h${m.simulated ? ` · +${formatNumber(m.simulated)} simulated` : ""}`} />
           </StaggerItem>
@@ -83,7 +51,7 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
 
         {!useSample && setup}
 
-        <Stagger className="grid gap-4 lg:grid-cols-12">
+        <Stagger className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <StaggerItem className="lg:col-span-5">
             <Card className="h-full">
               <CardHeader>
@@ -100,7 +68,7 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
             <div>
               <div className="text-sm font-medium opacity-80">Last 24 hours</div>
               <div className="mt-3 text-5xl leading-none font-semibold tracking-tight tabular">{formatNumber(m.sentToday)}</div>
-              <div className="mt-2 text-sm opacity-75">emails delivered</div>
+              <div className="mt-2 text-sm opacity-75">emails sent</div>
             </div>
             <div className="mt-6 space-y-3">
               <div className="flex items-center gap-2 text-xs opacity-85">
@@ -109,13 +77,13 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
                 ) : (
                   <>
                     <span className={cn("size-2 rounded-full", workerOnline ? "bg-brand-soft" : "bg-red-400")} />
-                    {workerOnline ? "Worker online, sending on schedule" : "Worker offline"}
+                    {workerOnline ? "Email sending is on" : "Email sending is off"}
                   </>
                 )}
               </div>
               <Button asChild size="lg" className="w-full bg-white/95 text-[oklch(0.25_0.05_158)] hover:bg-white">
                 <Link href="/activity">
-                  View sending log <ArrowUpRight />
+                  See every email <ArrowUpRight />
                 </Link>
               </Button>
             </div>
@@ -186,7 +154,7 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
           </StaggerItem>
         </Stagger>
 
-        <Stagger className="grid gap-4 lg:grid-cols-12">
+        <Stagger className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <StaggerItem className="lg:col-span-5">
             <Card className="h-full">
               <CardHeader className="flex flex-row items-center justify-between">
@@ -221,14 +189,14 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
           <StaggerItem className="lg:col-span-4">
             <Card className="h-full">
               <CardHeader>
-                <CardTitle>Delivery progress</CardTitle>
+                <CardTitle>Where your emails are</CardTitle>
               </CardHeader>
               <CardContent className="space-y-5">
                 <DeliveryGauge data={gauge} />
                 <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-                  <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-chart-1" />Delivered</li>
-                  <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-chart-2" />In queue</li>
-                  <li className="flex items-center gap-1.5"><span className="hatch size-2.5 rounded-full ring-1 ring-border" />Awaiting review</li>
+                  <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-chart-1" />Sent</li>
+                  <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-chart-2" />Waiting to send</li>
+                  <li className="flex items-center gap-1.5"><span className="hatch size-2.5 rounded-full ring-1 ring-border" />To review</li>
                   {m.failed > 0 && <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-chart-4" />Failed</li>}
                 </ul>
               </CardContent>
@@ -247,16 +215,48 @@ export function OverviewBoard({ real, sample, workerOnline, setup }: { real: Ove
                 <dd className="text-2xl font-semibold tabular">{formatNumber(m.skipped)}</dd>
               </div>
               <div className="flex items-baseline justify-between">
-                <dt className="opacity-80">Accounts limited</dt>
+                <dt className="opacity-80">Accounts resting</dt>
                 <dd className="text-2xl font-semibold tabular">{formatNumber(d.accountsLimited)}</dd>
               </div>
             </dl>
             <Button asChild size="lg" variant="outline" className="mt-5 w-full border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white">
-              <Link href="/activity?outcome=failed">Open failures</Link>
+              <Link href="/activity?outcome=failed">See failed emails</Link>
             </Button>
           </StaggerItem>
         </Stagger>
       </div>
+
+      <section className="rounded-2xl border bg-card" aria-label="Sample data preview">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-controls="sample-data-panel"
+          className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-muted text-primary">
+            <FlaskConical className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">See an example</span>
+            <span className="block text-xs text-muted-foreground">{useSample ? "On: you are looking at made-up numbers" : "Preview what this page looks like with campaigns running"}</span>
+          </span>
+          <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-180")} />
+        </button>
+        <div id="sample-data-panel" className={cn("grid transition-[grid-template-rows] duration-200 motion-reduce:transition-none", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
+          <div className="overflow-hidden" inert={!open}>
+            <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="max-w-xl text-sm text-muted-foreground">
+                See what a busy dashboard looks like with made-up leads, campaigns and activity. It is only a preview: nothing is saved, sent or counted, and switching it off brings your real figures straight back.
+              </p>
+              <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium">
+                <Switch checked={useSample} onCheckedChange={setUseSample} aria-label="Show sample data" />
+                Show sample data
+              </label>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -19,7 +19,7 @@ export default async function ImportsPage() {
   const imports = await listImports(100);
   return (
     <>
-      <PageHeader back={{ href: "/leads", label: "Leads" }} title="Import history" description="Every upload, with what it created or matched." />
+      <PageHeader back={{ href: "/leads", label: "Leads" }} title="Import history" description="Every file you uploaded and what happened to the people in it." />
       {imports.length ? (
         <div className="overflow-x-auto rounded-2xl border bg-card">
           <Table>
@@ -30,8 +30,8 @@ export default async function ImportsPage() {
                 <TableHead className="text-right">Rows</TableHead>
                 <TableHead className="text-right">New</TableHead>
                 <TableHead className="text-right">Updated</TableHead>
-                <TableHead className="text-right">Existing</TableHead>
-                <TableHead className="text-right">Excluded / rejected</TableHead>
+                <TableHead className="text-right">Already there</TableHead>
+                <TableHead className="text-right">Not added</TableHead>
                 <TableHead>Imported</TableHead>
                 <TableHead />
               </TableRow>

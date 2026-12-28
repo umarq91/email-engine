@@ -22,8 +22,8 @@ export default async function TemplatesPage() {
   return (
     <>
       <PageHeader
-        title="Templates"
-        description="Reusable subject and body with personal details."
+        title="Email templates"
+        description="Write an email once and reuse it. Names and companies are filled in for each person."
         actions={
           <Button asChild>
             <Link href="/templates/new">
@@ -48,7 +48,7 @@ export default async function TemplatesPage() {
                     </div>
                     <p className="line-clamp-3 text-sm whitespace-pre-line text-muted-foreground/80">{displayFields(t.body).text}</p>
                     <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-xs text-muted-foreground">
-                      <span>{pluralize(vars.length, "detail")}</span>
+                      <span>{pluralize(vars.length, "personal detail")}</span>
                       <span>{pluralize(campaignCount, "campaign")}</span>
                       <span className="ml-auto">Edited {formatRelative(t.updatedAt)}</span>
                     </div>
@@ -64,7 +64,7 @@ export default async function TemplatesPage() {
         <EmptyState
           icon={FileText}
           title="No templates yet"
-          description="Write a subject and body once, then reuse it across campaigns. Every message is generated from your lead data — no AI involved."
+          description="Write an email once, then reuse it for any campaign. We fill in each person’s name and company."
           action={
             <Button asChild>
               <Link href="/templates/new">

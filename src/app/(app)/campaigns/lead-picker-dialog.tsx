@@ -82,7 +82,7 @@ function PickerBody({ close, already, onAdd }: { close: () => void; already: Set
     <>
         <DialogHeader>
           <DialogTitle>Choose from your leads</DialogTitle>
-          <DialogDescription>Tick the people to include. Invalid, excluded and suppressed leads are not listed because they are never emailed.</DialogDescription>
+          <DialogDescription>Tick the people to include. People who can’t or shouldn’t be emailed aren’t listed.</DialogDescription>
         </DialogHeader>
 
         <div className="relative">

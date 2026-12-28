@@ -91,7 +91,7 @@ export async function suppressLeads(sel: LeadSelection): Promise<ActionResult> {
   const skipped = await skipSuppressedMessages();
   await audit({ userId: user.id, action: "suppression.added", entityType: "suppression", metadata: { count: added, source: "leads", messagesSkipped: skipped } });
   revalidatePath("/leads");
-  return { ok: true, message: `${pluralize(added, "address", "addresses")} added to the suppression list` };
+  return { ok: true, message: `${pluralize(added, "address", "addresses")} added to the do-not-email list` };
 }
 
 export async function addLeadsToCampaign(sel: LeadSelection, campaignId: string): Promise<ActionResult> {
@@ -124,7 +124,7 @@ export async function createLeadAction(input: unknown): Promise<CreateLeadAction
     ok: true,
     id: res.id,
     email: res.email,
-    message: res.suppressed ? `${res.email} was added, but it is on the suppression list, so it will never be emailed.` : `${res.email} added`,
+    message: res.suppressed ? `${res.email} was added, but it is on the do-not-email list, so it will never be emailed.` : `${res.email} added`,
   };
 }
 

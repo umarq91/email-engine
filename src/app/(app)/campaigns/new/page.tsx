@@ -28,7 +28,7 @@ export default async function NewCampaignPage({ searchParams }: PageProps<"/camp
   ]);
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader back={{ href: "/campaigns", label: "Campaigns" }} title="New campaign" description="Build your audience, personalise the email and set a sending schedule." />
+      <PageHeader back={{ href: "/campaigns", label: "Campaigns" }} title="New campaign" description="Three steps: who to email, what to say, and when to send. Nothing goes out until you approve it." />
       {preview?.truncated && (
         <p role="alert" className="mb-4 rounded-xl border p-3 text-sm">
           Only the first {preview.chips.length.toLocaleString()} of {preview.total.toLocaleString()} matching leads are included.
