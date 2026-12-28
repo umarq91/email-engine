@@ -12,6 +12,9 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
   LINKEDIN_CLIENT_ID: z.string().trim().default(""),
   LINKEDIN_CLIENT_SECRET: z.string().trim().default(""),
+  /** Outbound proxy (http(s)://user:pass@host:port) for calls to LinkedIn's own API, so they leave from the same
+   * IP as the browser the session cookie came from. Supplied and operated by whoever runs this deployment. */
+  LINKEDIN_PROXY_URL: z.string().trim().default(""),
   ENABLE_TEST_SENDING: z
     .string()
     .optional()

@@ -566,6 +566,71 @@ export const linkedinAccounts = pgTable("linkedin_accounts", {
   updatedAt: updatedAt(),
 });
 
+/**
+ * A LinkedIn browser session the operator pasted in. `cookiesEncrypted` is AES-256-GCM ciphertext
+ * (see crypto.ts) of the allow-listed cookies; it is never returned to the browser.
+ */
+export const linkedinSessions = pgTable("linkedin_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().unique().references(() => users.id, { onDelete: "cascade" }),
+  cookiesEncrypted: text("cookies_encrypted").notNull(),
+  cookieNames: text("cookie_names").array().notNull().default(sql`'{}'::text[]`),
+  expiresAt: tsz("expires_at"),
+  status: text("status", { enum: ["active", "expired", "revoked", "cooling_down"] }).notNull().default("active"),
+  /** private: the inbox shows only what this platform recorded. full: LinkedIn's own inbox is synced and repliable. */
+  accessLevel: text("access_level", { enum: ["private", "full"] }).notNull().default("private"),
+  /** Who LinkedIn says owns the cookie, read from LinkedIn itself and never from user input. */
+  memberId: text("member_id"),
+  publicIdentifier: text("public_identifier"),
+  memberName: text("member_name"),
+  verifiedAt: tsz("verified_at"),
+  /** Captured once at connect time so later calls look like the same browser throughout the session's life. */
+  userAgent: text("user_agent"),
+  lastError: text("last_error"),
+  /** While status is "cooling_down", no call is made to LinkedIn at all until this passes. */
+  coolingDownUntil: tsz("cooling_down_until"),
+  /** Diagnostic from the most recent inbox sync (element/parse counts, or the failure), not shown as an error. */
+  lastSyncNote: text("last_sync_note"),
+  lastSyncAt: tsz("last_sync_at"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  // One LinkedIn member can be attached to one platform user only, so a cookie can't be reused under a second login.
+  uniqueIndex("linkedin_sessions_member_key").on(t.memberId),
+]);
+
+/** A LinkedIn conversation synced for a user whose session has full access. */
+export const linkedinThreads = pgTable("linkedin_threads", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  conversationId: text("conversation_id").notNull(),
+  participantName: text("participant_name").notNull().default(""),
+  participantUrl: text("participant_url").notNull().default(""),
+  snippet: text("snippet").notNull().default(""),
+  unread: boolean("unread").notNull().default(false),
+  lastActivityAt: tsz("last_activity_at"),
+  syncedAt: tsz("synced_at"),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("linkedin_threads_conversation_key").on(t.userId, t.conversationId),
+  index("linkedin_threads_activity_idx").on(t.userId, t.lastActivityAt),
+]);
+
+export const linkedinMessages = pgTable("linkedin_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  threadId: uuid("thread_id").notNull().references(() => linkedinThreads.id, { onDelete: "cascade" }),
+  externalId: text("external_id").notNull(),
+  direction: text("direction", { enum: ["in", "out"] }).notNull(),
+  body: text("body").notNull().default(""),
+  sentAt: tsz("sent_at").notNull(),
+  /** "platform" for messages sent from this app's inbox, "linkedin" for ones read from LinkedIn. */
+  source: text("source", { enum: ["linkedin", "platform"] }).notNull().default("linkedin"),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("linkedin_messages_external_key").on(t.threadId, t.externalId),
+  index("linkedin_messages_thread_idx").on(t.threadId, t.sentAt),
+]);
+
 /** Short-lived, single-use account-link attempts; the callback token is never stored in plaintext. */
 export const linkedinAuthSessions = pgTable("linkedin_auth_sessions", {
   id: uuid("id").primaryKey().defaultRandom(),
